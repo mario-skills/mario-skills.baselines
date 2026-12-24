@@ -24,7 +24,9 @@ uv sync
 
 Credentials are read from the environment, never from a file of this repository:
 
-- System 1: `GEMINI_API_KEY`.
+- System 1: `GEMINI_API_KEY` (Gemini Developer API), or, with `system1: backend: vertex`
+  in `invoke.yaml`, `gcloud auth application-default login` (Vertex AI).
+  The Vertex route is untested.
 - System 2: `ant auth login`, or `ANTHROPIC_API_KEY`
   ([ant CLI](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart)).
 

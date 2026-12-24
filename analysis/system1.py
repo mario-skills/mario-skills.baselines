@@ -34,17 +34,31 @@ class StubSystem1:
 class GeminiSystem1:
     """Gemini Decision 2, through one multiple-choice question of the Decisions API.
 
-    Reads the key from GEMINI_API_KEY. `resolution` is the API's own setting for how
-    finely it reads an image (low, medium, high, ultra_high); it is separate from the
-    downscaling done before the frames are sent.
+    Two ways in, chosen by `backend`:
+
+    - "developer": the Gemini Developer API, with the key in GEMINI_API_KEY.
+    - "vertex": Vertex AI, with `gcloud auth application-default login`, a Google
+      Cloud project and a location. Whether the model is served there is untested.
+
+    `resolution` is the API's own setting for how finely it reads an image (low,
+    medium, high, ultra_high); it is separate from the downscaling done before the
+    frames are sent.
     """
 
-    def __init__(self, model, resolution):
+    def __init__(self, model, resolution, backend="developer", project=None, location=None):
         from google import genai
 
         self.name = model
         self._resolution = resolution
-        self._client = genai.Client(http_options={"api_version": "v1beta"})
+        options = {"api_version": "v1beta"}
+        if backend == "developer":
+            self._client = genai.Client(http_options=options)
+        elif backend == "vertex":
+            # project=None lets the client read GOOGLE_CLOUD_PROJECT.
+            self._client = genai.Client(vertexai=True, project=project, location=location,
+                                        http_options=options)
+        else:
+            raise ValueError(f"unknown backend: {backend!r} (expected 'developer' or 'vertex')")
         self._questions = {
             "action": {
                 "type": "choice",
@@ -74,9 +88,10 @@ class GeminiSystem1:
                         int(result.usage.total_input_tokens or 0))
 
 
-def make_system1(kind, model, resolution, seed):
+def make_system1(kind, model, resolution, seed, backend="developer", project=None,
+                 location=None):
     if kind == "stub":
         return StubSystem1(seed)
     if kind == "gemini":
-        return GeminiSystem1(model, resolution)
+        return GeminiSystem1(model, resolution, backend, project, location)
     raise ValueError(f"unknown system1 kind: {kind!r} (expected 'gemini' or 'stub')")

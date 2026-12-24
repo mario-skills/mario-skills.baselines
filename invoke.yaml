@@ -31,10 +31,16 @@ files:
 subject: sub-01
 n_runs: 1
 
-# System 1: `gemini` (the Decisions API, key in GEMINI_API_KEY) or `stub`.
+# System 1: `gemini` (the Decisions API) or `stub`.
 system1:
   kind: gemini
   model: gemini-decision-2
+  # `developer`: the Gemini Developer API, key in GEMINI_API_KEY.
+  # `vertex`: Vertex AI, signed in with `gcloud auth application-default login`;
+  # `project` (null reads GOOGLE_CLOUD_PROJECT) and `location` are then used.
+  backend: developer
+  project: null
+  location: global
   # How finely the API reads each image: low, medium, high or ultra_high.
   resolution: low
   # Frames sent at each decision, one decision (4 game frames) apart.

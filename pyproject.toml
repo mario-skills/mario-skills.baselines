@@ -23,6 +23,11 @@ dependencies = [
 
 [tool.ruff]
 line-length = 100
+extend-exclude = ["source_data"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I"]
+
+# MariHA's own tests sit under source_data/ once it is fetched: not ours to run or lint.
+[tool.pytest.ini_options]
+testpaths = ["tests"]

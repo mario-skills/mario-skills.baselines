@@ -40,7 +40,7 @@ def make_systems(c, smoke, with_system2):
 
     s1, s2 = c.config.get("system1"), c.config.get("system2")
     system1 = make_system1("stub" if smoke else s1["kind"], s1["model"], s1["resolution"],
-                           s1["seed"])
+                           s1["seed"], s1["backend"], s1["project"], s1["location"])
     system2 = None
     if with_system2:
         system2 = make_system2("stub" if smoke else s2["kind"], s2["model"], s2["effort"],
