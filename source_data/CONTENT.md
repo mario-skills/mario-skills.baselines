@@ -1,24 +1,23 @@
-# 📁 Source Data Contents
+# Source Data
 
-After `invoke fetch` is complete, expect the following content:
+After `invoke fetch`, this folder holds:
 
-- `YNIMG_BrainParcellation_summary.tsv` — a spreadsheet with some data on a
-  series of articles, downloaded from figshare.
-- `MANIFEST.json` — what each declared asset actually resolved to: the URL or
-  the real path behind a symlink, its size and checksum, and the commit of the
-  repository it belongs to when it has one. Written by `invoke fetch`.
+- `mariha/` — a checkout of [MariHA](https://github.com/courtois-neuromod/MariHA), the
+  benchmark, at the commit given under `files:` in `invoke.yaml`. Cloned by
+  `invoke fetch-mariha`, or a symlink to an existing checkout (`--source`). Only its
+  environment and curriculum code is imported; its agents are not used.
+- `mario_data/` — a symlink to a folder that holds `mario/` (the ROM integration of
+  Super Mario Bros, from `mario.stimuli`) and `mario.scenes/` (the scene clips of the
+  CNeuroMod `mario` dataset, with their start states). Linked by
+  `invoke fetch-mario-data --source /path`.
+- `MANIFEST.json` — what each asset resolved to. Written by `invoke fetch`.
 
-📝 Note: tsv files are **ignored by Git** (see `.gitignore`), so data assets
-won't be tracked by default. `MANIFEST.json` is the deliberate exception — it is
-the record of which inputs a run consumed.
+Nothing here is tracked in git except `MANIFEST.json`.
 
-📝 Note: assets here may be **symlinks** to data that already lives elsewhere on
-disk, rather than local copies — this happens when a fetch task is run with
-`--source` (e.g. `invoke fetch-papers --source /path`, or `invoke fetch
---papers-source /path`), or a `source:` key is set in `invoke.yaml`. The manifest
-records what the link pointed at, so a symlinked input stays identifiable.
+## Access
 
-📝 Note: if this project's data is sensitive, restricted, or needs credentials to
-retrieve, say so here — a collaborator whose `fetch` came back empty needs to
-know whether the pipeline is broken or they simply lack access. See CLAUDE.md,
-"Sensitive and restricted data".
+`mario_data/` is **restricted and is never downloaded by this project**. The ROM
+integration is in a private repository, and `mario.scenes` is a DataLad dataset of
+CNeuroMod. A person without access sees a warning from `invoke fetch` and can only run
+the smoke test (`invoke run-smoke`), which uses a made-up game. This is expected: it is
+not a broken pipeline.

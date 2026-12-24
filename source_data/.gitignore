@@ -1,4 +1,6 @@
-*.tsv
+# The MariHA checkout and the Mario data (ROM integration, scenes): never tracked.
+mariha
+mario_data
 
 # Provenance is tracked: it records what the inputs actually were.
 !MANIFEST.json

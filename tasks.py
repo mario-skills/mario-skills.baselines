@@ -2,178 +2,286 @@ from pathlib import Path
 
 from invoke import task
 
+# Tables written at the top of output_data/ (tracked in git), by step.
+S1_TABLES = ["s1_clips.csv"]
+CONFIDENCE_TABLES = ["s1_confidence_by_outcome.csv", "s1_confidence_quantiles.csv"]
+S1S2_TABLES = ["s1s2_clips.csv"]
+FRAME_PROBE_TABLES = ["frame_probe.csv"]
+
+
+# --------------------------------------------------------------------------- #
+# Helpers
+# --------------------------------------------------------------------------- #
+def output_root(c, smoke=False):
+    """output_data/, or output_data/smoke/ for a smoke run: the two never mix."""
+    root = Path(c.config.get("output_data_dir"))
+    return root / "smoke" if smoke else root
+
+
+def make_env(c, smoke, max_clips):
+    """The made-up game for a smoke run, MariHA's clips otherwise."""
+    from analysis.env import MarioClips, ToyClips
+
+    if smoke:
+        return ToyClips(n_clips=int(max_clips) if max_clips else 3)
+    return MarioClips(
+        mariha_dir=c.config.get("files")["mariha"]["output_file"],
+        data_root=c.config.get("files")["mario_data"]["output_file"],
+        subject=c.config.get("subject"),
+        n_runs=c.config.get("n_runs"),
+        max_clips=int(max_clips) if max_clips else None,
+    )
+
+
+def make_systems(c, smoke, with_system2):
+    """System 1 and System 2 from invoke.yaml; stubs for a smoke run."""
+    from analysis.system1 import make_system1
+    from analysis.system2 import make_system2
+
+    s1, s2 = c.config.get("system1"), c.config.get("system2")
+    system1 = make_system1("stub" if smoke else s1["kind"], s1["model"], s1["resolution"],
+                           s1["seed"])
+    system2 = None
+    if with_system2:
+        system2 = make_system2("stub" if smoke else s2["kind"], s2["model"], s2["effort"],
+                               s2["max_tokens"])
+    return system1, system2
+
+
+def play_condition(c, condition, smoke, max_clips, confidence_trigger=None):
+    """Play the clips for one condition and write its logs and its clip table."""
+    from analysis.loop import Settings, play
+
+    root = output_root(c, smoke)
+    clips_path = root / f"{condition}_clips.csv"
+    if clips_path.is_file():
+        print(f"🫧 Skipping {condition} ({clips_path} exists)")
+        return
+    s1, s2 = c.config.get("system1"), c.config.get("system2")
+    system1, system2 = make_systems(c, smoke, with_system2=condition == "s1s2")
+    settings = Settings(
+        condition=condition,
+        system1_n_frames=s1["n_frames"], system1_downscale=s1["downscale"],
+        system2_n_frames=s2["n_frames"], system2_downscale=s2["downscale"],
+        # Frames are saved by the System 1 run only: the frame probe reads them.
+        save_frames_every=c.config.get("save_frames_every") if condition == "s1" else 0,
+        frames_dir=root / "logs" / "frames",
+    )
+    print(f"🎮 Playing {condition} with {system1.name}"
+          + (f" and {system2.name}" if system2 is not None else ""))
+    play(make_env(c, smoke, max_clips), system1, system2, confidence_trigger, settings,
+         decisions_path=root / "logs" / f"{condition}_decisions.csv",
+         hints_path=root / "logs" / f"{condition}_hints.csv",
+         clips_path=clips_path)
+    print(f"✅ {clips_path}")
+
+
+def remove_outputs(c, tables, logs):
+    """Remove the named tables and logs, from output_data/ and output_data/smoke/."""
+    import shutil
+
+    for root in (output_root(c), output_root(c, smoke=True)):
+        for path in [root / name for name in tables] + [root / "logs" / name for name in logs]:
+            if path.is_dir():
+                shutil.rmtree(path)
+                print(f"🧹 Removed: {path}")
+            elif path.exists():
+                path.unlink()
+                print(f"🧹 Removed: {path}")
+
+
+SMOKE_HELP = "Made-up game and stub models, written to output_data/smoke/."
+CLIPS_HELP = "Play only the first N clips."
+
 
 # --------------------------------------------------------------------------- #
 # Fetch
 # --------------------------------------------------------------------------- #
-@task(help={
-    "source": "Path to already-present 'papers' data to symlink instead of downloading.",
-    "copy": "Copy the source data instead of symlinking it.",
-})
-def fetch_papers(c, source=None, copy=False):
+@task(help={"source": "An existing MariHA checkout to symlink instead of cloning."})
+def fetch_mariha(c, source=None):
     """
-    Retrieve the 'papers' asset (download, or symlink/copy existing data).
+    Make MariHA's code available in source_data/mariha, at the commit of invoke.yaml.
+
+    Clones it, or symlinks an existing checkout given with --source (for example the
+    paper hub's own clone). An existing folder or link is left alone.
+    """
+    entry = c.config.get("files")["mariha"]
+    path = Path(entry["output_file"])
+    if path.exists() or path.is_symlink():
+        print(f"🫧 Skipping MariHA ({path} exists)")
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if source:
+        path.symlink_to(Path(source).resolve(), target_is_directory=True)
+        print(f"🔗 {path} -> {Path(source).resolve()}")
+        return
+    c.run(f"git clone --quiet {entry['url']} {path}")
+    c.run(f"git -C {path} checkout --quiet {entry['commit']}")
+    print(f"✅ MariHA cloned in {path} at {entry['commit'][:7]}")
+
+
+@task(help={
+    "source": "Folder holding `mario/` and `mario.scenes/`, to symlink.",
+    "copy": "Copy the folder instead of symlinking it.",
+})
+def fetch_mario_data(c, source=None, copy=False):
+    """
+    Link the Mario data (ROM integration and scenes) into source_data/mario_data.
+
+    The data is restricted and is never downloaded: see source_data/CONTENT.md.
+    Without a source (here or in invoke.yaml), this says so and carries on.
     """
     from airoh.acquisition import fetch_data
-    fetch_data(c, "papers", source=source, copy=copy)
+
+    entry = c.config.get("files")["mario_data"]
+    if not (source or entry.get("source")):
+        if not Path(entry["output_file"]).exists():
+            print("⚠️  No Mario data: give `--source /path` (or `source:` in invoke.yaml). "
+                  "Only `--smoke` runs work without it. See source_data/CONTENT.md.")
+        return
+    fetch_data(c, "mario_data", source=source, copy=copy)
+
 
 @task(help={
-    "papers_source": "Path to existing 'papers' data to symlink instead of downloading.",
-    "copy": "Copy source data instead of symlinking it.",
+    "mariha_source": "An existing MariHA checkout to symlink instead of cloning.",
+    "mario_data_source": "Folder holding `mario/` and `mario.scenes/`, to symlink.",
+    "copy": "Copy the Mario data instead of symlinking it.",
 })
-def fetch(c, papers_source=None, copy=False):
+def fetch(c, mariha_source=None, mario_data_source=None, copy=False):
     """
-    Retrieve all data assets. Each asset has its own fetch-{name} task; this
-    umbrella task routes a per-asset --{name}-source flag to the matching one.
-
-    Records what each asset actually resolved to in source_data/MANIFEST.json,
-    so the inputs a later run consumed stay identifiable — including the commit
-    of a symlinked external checkout. See CLAUDE.md, "Recording asset versions".
+    Retrieve MariHA's code and link the Mario data, then record what each resolved to
+    in source_data/MANIFEST.json.
     """
     from airoh.provenance import record_sources
 
-    fetch_papers(c, source=papers_source, copy=copy)
+    fetch_mariha(c, source=mariha_source)
+    fetch_mario_data(c, source=mario_data_source, copy=copy)
     record_sources(c)
+
 
 # --------------------------------------------------------------------------- #
 # Analysis steps
 # --------------------------------------------------------------------------- #
-@task(help={"seed": "Seed for the random generator (default: 0)."})
-def run_simulation(c, seed=None):
+@task(help={"smoke": SMOKE_HELP, "max-clips": CLIPS_HELP})
+def run_s1(c, smoke=False, max_clips=None):
     """
-    Run a small simulation.
+    Baseline 1: System 1 alone plays the clips, one decision every 4 frames.
 
-    Seeded, so a rerun reproduces the same numbers and the same figures —
-    pass --seed to draw a different sample.
-
-    Skipped when its output already exists — every run step caches that way, so
-    a repeated `invoke run` costs nothing. Use `invoke clean-simulation` (or
-    `invoke run --force`) to redo it.
+    Writes s1_clips.csv, and the decision log and sampled frames under logs/.
+    Skipped when s1_clips.csv exists.
     """
-    from analysis.simulation import DEFAULT_SEED, simulation
+    play_condition(c, "s1", smoke, max_clips)
 
-    output_dir = Path(c.config.get("output_data_dir"))
-    if (output_dir / "simulation_output.csv").is_file():
-        print("🫧 Skipping simulation (output exists)")
+
+@task(help={"smoke": SMOKE_HELP})
+def run_confidence(c, smoke=False):
+    """
+    Confidence of System 1 alone: by clip outcome and distance to the end of the
+    clip, and its quantiles. Reads the decision log of run-s1.
+    """
+    from analysis.confidence import write_tables
+
+    root = output_root(c, smoke)
+    outputs = [root / name for name in CONFIDENCE_TABLES]
+    if all(path.is_file() for path in outputs):
+        print("🫧 Skipping confidence (tables exist)")
         return
-    simulation(output_dir, seed=DEFAULT_SEED if seed is None else int(seed))
+    decisions = root / "logs" / "s1_decisions.csv"
+    if not decisions.is_file():
+        raise FileNotFoundError(f"{decisions} is missing: run `invoke run-s1` first.")
+    write_tables(decisions, *outputs)
+    print(f"✅ {outputs[0]} and {outputs[1]}")
 
-def montage_dpi(c):
+
+@task(help={"smoke": SMOKE_HELP, "max-clips": CLIPS_HELP})
+def run_s1s2(c, smoke=False, max_clips=None):
     """
-    The DPI the montage is composed at, from `figures:` in invoke.yaml.
+    Baseline 2: System 1 plays, and System 2 writes a hint when confidence is low.
 
-    This template has a single montage, so the first entry's `dpi` is the
-    answer; a project with several would need to decide which one a given
-    notebook's panels belong to. Defaults to 300, matching
-    `airoh.figures.compose_figure`.
+    The game is paused during every call. The threshold comes from invoke.yaml, or
+    from the confidence quantiles of run-confidence. Skipped when s1s2_clips.csv exists.
     """
-    for entry in (c.config.get("figures") or {}).values():
-        return entry.get("dpi", 300)
-    return 300
+    from analysis.confidence import threshold_at
+    from analysis.trigger import ConfidenceTrigger
 
-@task
-def run_figure_layout(c):
+    settings = c.config.get("trigger")
+    threshold = settings["threshold"]
+    if threshold is None:
+        quantiles = output_root(c, smoke) / CONFIDENCE_TABLES[1]
+        if not quantiles.is_file():
+            raise FileNotFoundError(
+                f"{quantiles} is missing: run `invoke run-confidence` first, or set "
+                "`trigger: threshold:` in invoke.yaml.")
+        threshold = threshold_at(quantiles, settings["quantile"])
+    print(f"🎚️  Confidence threshold: {threshold:.3f}")
+    play_condition(c, "s1s2", smoke, max_clips,
+                   ConfidenceTrigger(threshold, settings["refractory"]))
+
+
+@task(help={"smoke": SMOKE_HELP})
+def run_frame_probe(c, smoke=False):
     """
-    Write every montage's panel geometry to figures_dir/panel_sizes.json.
+    Send frames saved by run-s1 to System 1 at several downscale factors.
 
-    Read by the notebook (see figure_simulation.ipynb) so every placed panel
-    renders at exactly the physical size the montage allocates it. Always
-    re-runs, never skipped: it is cheap, and a box resized in Inkscape must
-    take effect on the very next `invoke run`.
+    Not part of `run`: it is a probe made before the pilot, and it costs calls.
     """
-    from airoh.figures import figure_layout
-    figure_layout(c)
+    from analysis.frame_probe import probe
 
-@task(pre=[run_simulation, run_figure_layout])
-def run_notebooks(c):
-    """
-    Generate figures from the simulation output using a notebook.
+    root = output_root(c, smoke)
+    output = root / FRAME_PROBE_TABLES[0]
+    if output.is_file():
+        print(f"🫧 Skipping frame probe ({output} exists)")
+        return
+    system1, _ = make_systems(c, smoke, with_system2=False)
+    settings = c.config.get("frame_probe")
+    probe(system1, root / "logs" / "frames", settings["downscales"], settings["max_frames"],
+          output)
+    print(f"✅ {output}")
 
-    `run-figure-layout` runs first because the notebook sizes its placed
-    panels from the geometry it writes — and `clean-figures` wipes that file
-    along with the figures dir it lives in. (`run` calls both explicitly, in
-    the same order; this `pre=` only covers invoking `run-notebooks` on its
-    own.)
-
-    Exports the montage's configured DPI as FIGURE_MONTAGE_DPI so notebooks
-    save at it rather than hardcoding 300 — panel *pixels* must equal
-    figsize × dpi for placement to stay 1:1, so the resolution has to come
-    from the same config the montage is composed with.
-    """
-    import os
-
-    from airoh.utils import ensure_dir_exist
-    from airoh.utils import run_notebooks as airoh_run_notebooks
-
-    notebooks_dir = Path(c.config.get("notebooks_dir"))
-    figures_base = Path(c.config.get("figures_dir")).resolve()
-
-    os.environ["FIGURE_MONTAGE_DPI"] = str(montage_dpi(c))
-
-    ensure_dir_exist(c, "output_data_dir")
-    airoh_run_notebooks(c, notebooks_dir, figures_base,
-                         keys=["source_data_dir", "output_data_dir", "figures_dir"])
-
-@task
-def compose_figure(c):
-    """
-    Render the hand-authored figure_montage.svg to PNG with Inkscape.
-
-    Optional: Inkscape is only needed to recompose the final figure, never to
-    reproduce a panel, so a missing binary warns and returns rather than
-    failing the run.
-    """
-    from airoh.figures import compose_figure as airoh_compose_figure
-    airoh_compose_figure(c)
 
 # --------------------------------------------------------------------------- #
 # Pipeline
 # --------------------------------------------------------------------------- #
 @task(help={
     "force": "Delete every computed output first, then run from scratch.",
+    "max-clips": CLIPS_HELP,
 })
-def run(c, force=False):
+def run(c, force=False, max_clips=None):
     """
-    Full pipeline: simulation → figure layout → notebooks → composed figure.
+    The two baselines: System 1 alone, its confidence tables, then System 1 with System 2.
 
-    Steps are called directly rather than through `pre=`, so that flags like
-    --force reach them: a `pre=` chain runs before this body, which would be
-    too late.
-
-    Every step caches by checking whether its output already exists, so a
-    repeated `run` does nothing. That is deliberate — but it also means an
-    edited script or notebook will NOT re-run on its own. `--force` is the
-    sledgehammer: clean everything, then start over. To redo one step, call its
-    `clean-{name}` task and run again. `run-figure-layout` is the one
-    deliberate exception: it always re-runs (see its docstring).
+    Calls both APIs and costs money. Each step is skipped when its output exists;
+    `--force` cleans everything first. Nothing is fetched here: a missing input is an
+    error that points at `invoke fetch`.
     """
     from airoh.provenance import record_run
 
     if force:
         print("💥 --force: removing every computed output before running")
         clean(c)
-    run_simulation(c)
-    run_figure_layout(c)
-    run_notebooks(c)
-    compose_figure(c)
-    record_run(c, tasks="run-simulation,run-figure-layout,run-notebooks,compose-figure")
+    run_s1(c, max_clips=max_clips)
+    run_confidence(c)
+    run_s1s2(c, max_clips=max_clips)
+    record_run(c, tasks="run-s1,run-confidence,run-s1s2")
     print("all analyses completed")
+
 
 @task
 def run_smoke(c):
     """
-    Smoke test: a minimal end-to-end pass over the whole pipeline.
+    Smoke test: every step on a made-up game with stub models. No key, no data, no cost.
 
-    Calls the steps directly (rather than via `pre=`) so each can be given a
-    reduced workload. The point is to exercise the plumbing quickly, not to
-    produce real results.
+    Outputs go to output_data/smoke/ and are removed first, so the steps really run.
     """
-    fetch(c)
-    run_simulation(c)
-    run_figure_layout(c)
-    run_notebooks(c)
-    compose_figure(c)
+    import shutil
+
+    shutil.rmtree(output_root(c, smoke=True), ignore_errors=True)
+    run_s1(c, smoke=True)
+    run_confidence(c, smoke=True)
+    run_s1s2(c, smoke=True)
+    run_frame_probe(c, smoke=True)
     print("✅ Smoke test complete.")
+
 
 @task(help={
     "skip": "Comma-separated check names to skip.",
@@ -190,41 +298,41 @@ def verify(c, skip=None, strict=False):
     from airoh.verify import verify as airoh_verify
     airoh_verify(c, skip=skip, strict=strict)
 
+
 # --------------------------------------------------------------------------- #
 # Clean
 # --------------------------------------------------------------------------- #
 @task
-def clean_simulation(c):
+def clean_s1(c):
     """
-    Remove the simulation outputs.
+    Remove the outputs of run-s1: its clip table, decision log and saved frames.
     """
-    from airoh.utils import clean_folder
-    clean_folder(c, "output_data_dir", "*.csv")
+    remove_outputs(c, S1_TABLES, ["s1_decisions.csv", "s1_hints.csv", "frames"])
+
 
 @task
-def clean_figures(c):
+def clean_confidence(c):
     """
-    Remove the figures dir (per-notebook panels, the "already ran" sentinels,
-    and panel_sizes.json).
+    Remove the confidence tables of run-confidence.
+    """
+    remove_outputs(c, CONFIDENCE_TABLES, [])
 
-    Leaving a notebook's sentinel folder behind would make the next `run`
-    skip it even though its figures are gone, so the whole figures_dir tree
-    is removed, not just the PNGs inside it.
-    """
-    from airoh.utils import clean_folder
-    clean_folder(c, "figures_dir")
 
 @task
-def clean_figure(c):
+def clean_s1s2(c):
     """
-    Remove the composed montage PNG (figure_montage.png).
+    Remove the outputs of run-s1s2: its clip table, decision log and hint log.
+    """
+    remove_outputs(c, S1S2_TABLES, ["s1s2_decisions.csv", "s1s2_hints.csv"])
 
-    Never the SVG: that one is hand-authored in Inkscape and is a pipeline
-    *source*, despite living in output_data/ (its relative image links
-    resolve from there).
+
+@task
+def clean_frame_probe(c):
     """
-    from airoh.figures import clean_figure as airoh_clean_figure
-    airoh_clean_figure(c)
+    Remove the table of run-frame-probe.
+    """
+    remove_outputs(c, FRAME_PROBE_TABLES, [])
+
 
 @task
 def clean(c):
@@ -233,33 +341,51 @@ def clean(c):
 
     The steps are called in the body rather than declared as `pre=`, because a
     `pre=` chain only fires when invoke runs the task from the command line.
-    Calling `clean(c)` from Python — which is what `run --force` does — would
-    otherwise execute an empty function and silently delete nothing.
     """
-    clean_simulation(c)
-    clean_figures(c)
-    clean_figure(c)
+    clean_s1(c)
+    clean_confidence(c)
+    clean_s1s2(c)
+    clean_frame_probe(c)
+
+
+def remove_link_or_folder(path):
+    import shutil
+
+    if path.is_symlink() or path.is_file():
+        path.unlink()
+        print(f"🧹 Removed: {path}")
+    elif path.is_dir():
+        shutil.rmtree(path)
+        print(f"🧹 Removed: {path}")
+    else:
+        print(f"🫧 Skipping: {path} does not exist.")
+
 
 @task
-def clean_papers(c):
+def clean_mariha(c):
     """
-    Remove the 'papers' source asset (the downloaded or symlinked file).
+    Remove the MariHA checkout (or the link to one) from source_data/.
+    """
+    remove_link_or_folder(Path(c.config.get("files")["mariha"]["output_file"]))
 
-    Not called by `clean` or `run --force` — those only touch output_data/.
-    Use this (or the umbrella `clean-source`) before `invoke fetch-papers` when
-    you need to point a stale symlink somewhere new: fetch never overwrites a
-    real file or existing symlink sitting at the destination.
+
+@task
+def clean_mario_data(c):
     """
-    papers_file = Path(c.config.get("files")["papers"]["output_file"])
-    if papers_file.is_symlink() or papers_file.exists():
-        papers_file.unlink()
-        print(f"🧹 Removed: {papers_file}")
+    Remove the link to the Mario data from source_data/. A real copy is left alone.
+    """
+    path = Path(c.config.get("files")["mario_data"]["output_file"])
+    if path.is_symlink():
+        path.unlink()
+        print(f"🧹 Removed: {path}")
     else:
-        print(f"🫧 Skipping: {papers_file} does not exist.")
+        print(f"🫧 Skipping: {path} is not a symlink.")
+
 
 @task
 def clean_source(c):
     """
-    Remove all source data assets. Body calls each clean-{name} task.
+    Remove the source assets. Not called by `clean` or `run --force`.
     """
-    clean_papers(c)
+    clean_mariha(c)
+    clean_mario_data(c)
