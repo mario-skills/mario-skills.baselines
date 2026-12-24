@@ -36,9 +36,10 @@ system1:
   kind: gemini
   model: gemini-decision-2
   # `developer`: the Gemini Developer API, key in GEMINI_API_KEY.
-  # `vertex`: Vertex AI, signed in with `gcloud auth application-default login`;
-  # `project` (null reads GOOGLE_CLOUD_PROJECT) and `location` are then used.
-  backend: developer
+  # `vertex`: Vertex AI, signed in with `gcloud auth application-default login`.
+  # The Google Cloud project is read from the GOOGLE_CLOUD_PROJECT environment
+  # variable and is never written here; `location` is used as given.
+  backend: vertex
   project: null
   location: global
   # How finely the API reads each image: low, medium, high or ultra_high.

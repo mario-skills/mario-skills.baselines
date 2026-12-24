@@ -1,6 +1,7 @@
 """System 1: frames and an optional hint in, a probability for each action out."""
 
 import base64
+import os
 import time
 from dataclasses import dataclass
 
@@ -38,25 +39,33 @@ class GeminiSystem1:
 
     - "developer": the Gemini Developer API, with the key in GEMINI_API_KEY.
     - "vertex": Vertex AI, with `gcloud auth application-default login`, a Google
-      Cloud project and a location. Whether the model is served there is untested.
+      Cloud project and a location.
 
     `resolution` is the API's own setting for how finely it reads an image (low,
     medium, high, ultra_high); it is separate from the downscaling done before the
     frames are sent.
     """
 
+    # The client already retries a refused call for about two minutes on its own, so
+    # a few attempts here already mean a long wait.
+    FIRST_WAIT_S, MAX_WAIT_S, MAX_ATTEMPTS = 5.0, 60.0, 4
+
     def __init__(self, model, resolution, backend="developer", project=None, location=None):
         from google import genai
 
+        self.rate_limited, self.waited_s = 0, 0.0
+
         self.name = model
         self._resolution = resolution
-        options = {"api_version": "v1beta"}
         if backend == "developer":
-            self._client = genai.Client(http_options=options)
+            self._client = genai.Client(http_options={"api_version": "v1beta"})
         elif backend == "vertex":
-            # project=None lets the client read GOOGLE_CLOUD_PROJECT.
-            self._client = genai.Client(vertexai=True, project=project, location=location,
-                                        http_options=options)
+            # project=None lets the client read GOOGLE_CLOUD_PROJECT. The API version is
+            # left to the client: Vertex AI answers 404 to "v1beta".
+            project = project or os.environ.get("GOOGLE_CLOUD_PROJECT")
+            if not project:
+                raise ValueError("no Google Cloud project: set GOOGLE_CLOUD_PROJECT.")
+            self._client = genai.Client(vertexai=True, project=project, location=location)
         else:
             raise ValueError(f"unknown backend: {backend!r} (expected 'developer' or 'vertex')")
         self._questions = {
@@ -78,14 +87,35 @@ class GeminiSystem1:
             })
         if hint:
             content.append({"type": "text", "text": prompts.SYSTEM1_HINT_PREFIX + hint})
-        start = time.perf_counter()
-        result = self._client.decisions.create(
-            model=self.name, input=content, questions=self._questions)
-        latency = time.perf_counter() - start
+        result, latency = self._create(content)
         by_key = result.answers["action"].probabilities
         probabilities = np.array([by_key[key] for key in prompts.ACTION_KEYS], dtype=float)
         return Decision(probabilities / probabilities.sum(), latency,
                         int(result.usage.total_input_tokens or 0))
+
+
+    def _create(self, content):
+        """One call, retried with a growing wait when the API says the rate is too high.
+
+        Returns the result and the latency of the call that succeeded: waits are
+        not counted, and are added up in `self.waited_s`.
+        """
+        from google.genai._interactions_errors import RateLimitError
+
+        wait = self.FIRST_WAIT_S
+        for attempt in range(self.MAX_ATTEMPTS):
+            start = time.perf_counter()
+            try:
+                result = self._client.decisions.create(
+                    model=self.name, input=content, questions=self._questions)
+                return result, time.perf_counter() - start
+            except RateLimitError:
+                if attempt == self.MAX_ATTEMPTS - 1:
+                    raise
+                self.rate_limited += 1
+                self.waited_s += wait
+                time.sleep(wait)
+                wait = min(2 * wait, self.MAX_WAIT_S)
 
 
 def make_system1(kind, model, resolution, seed, backend="developer", project=None,

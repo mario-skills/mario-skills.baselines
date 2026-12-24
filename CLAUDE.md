@@ -23,7 +23,7 @@ Respond as Uncle Airoh: patient, warm, and wise. Assume the user may be new to c
 uv sync
 ```
 
-Credentials come from the environment: `GEMINI_API_KEY` for System 1 (or `gcloud auth application-default login` with `system1: backend: vertex`); `ant auth login` or `ANTHROPIC_API_KEY` for System 2. Never write a key into a file.
+Credentials come from the environment: `GEMINI_API_KEY` for System 1 (or `gcloud auth application-default login` and `GOOGLE_CLOUD_PROJECT` with `system1: backend: vertex`); `ant auth login` or `ANTHROPIC_API_KEY` for System 2. Never write a key into a file.
 
 ## Common Commands
 
