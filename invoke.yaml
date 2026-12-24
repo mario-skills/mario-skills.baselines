@@ -27,9 +27,12 @@ files:
     output_file: source_data/mario_data
     # source: /path/to/mariha/data
 
-# Which clips are played: the first `n_runs` runs of `subject`.
+# Which clips are played: the first `n_runs` runs of `subject` (null: every run).
+# `subject` is the default of `--subject`; each subject has its own folder,
+# output_data/<subject>/. The whole-subject runs use sub-01 and sub-03 (handbook
+# decision 0019). A pilot keeps every run and limits the clips with `--max-clips`.
 subject: sub-01
-n_runs: 1
+n_runs: null
 
 # System 1: `gemini` (the Decisions API) or `stub`.
 system1:
@@ -60,8 +63,39 @@ system2:
   n_frames: 2
   downscale: 1
 
+# A refused call (rate limit, server error, dropped connection) is tried again after a
+# growing wait of at most `max_wait_s` seconds. When the waits for one call add up to
+# `patience_s`, the run stops; the same command resumes it.
+retry:
+  max_wait_s: 60
+  patience_s: 3600
+
+# Prices, in US dollars per million tokens, used by `invoke run-costs`. A cost is valid
+# for the prices written here: read them again from `source` before a long run.
+prices:
+  gemini-decision-2:
+    input_per_mtok: 0.10
+    output_per_mtok: 0.0
+    read: 2026-12-23
+    source: https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-decision-2/
+  claude-sonnet-5-6:
+    input_per_mtok: 2.0
+    output_per_mtok: 10.0
+    read: 2026-12-24
+    source: https://platform.claude.com/docs/en/about-claude/pricing
+  claude-opus-5-6:
+    input_per_mtok: 4.0
+    output_per_mtok: 20.0
+    read: 2026-12-24
+    source: https://platform.claude.com/docs/en/about-claude/pricing
+  claude-fable-5-2:
+    input_per_mtok: 8.0
+    output_per_mtok: 40.0
+    read: 2026-12-24
+    source: https://platform.claude.com/docs/en/about-claude/pricing
+
 # The confidence trigger. With `threshold: null`, the threshold is the `quantile` of
-# the confidence of System 1 alone, read from output_data/s1_confidence_quantiles.csv.
+# the confidence of System 1 alone, read from output_data/<subject>/s1_confidence_quantiles.csv.
 trigger:
   threshold: null
   quantile: 0.1

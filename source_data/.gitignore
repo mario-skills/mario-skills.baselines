@@ -2,5 +2,6 @@
 mariha
 mario_data
 
-# Provenance is tracked: it records what the inputs actually were.
-!MANIFEST.json
+# What each asset resolved to, written by `invoke fetch`. Not tracked: it holds the
+# paths of this machine.
+MANIFEST.json

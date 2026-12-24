@@ -1,0 +1,73 @@
+"""What a run cost: calls, tokens, dollars and hours, by condition and by model.
+
+Reads the clip table of each condition (or, while a run is still going, its progress
+file) and the prices of invoke.yaml. Nothing is called here.
+"""
+
+from pathlib import Path
+
+import pandas as pd
+
+CONDITIONS = ["s1", "s1s2"]
+FREE_MODELS = {"stub"}  # the stub models of a smoke run cost nothing
+
+
+def dollars(input_tokens, output_tokens, price):
+    """Dollars for the tokens, at a price given per million tokens."""
+    return (input_tokens * price["input_per_mtok"]
+            + output_tokens * price["output_per_mtok"]) / 1e6
+
+
+def _price(model, prices):
+    if model in FREE_MODELS:
+        return {"input_per_mtok": 0.0, "output_per_mtok": 0.0}
+    if model not in (prices or {}):
+        raise KeyError(f"no price for {model!r}: add it under `prices:` in invoke.yaml, "
+                       "with the date it was read and its source.")
+    return prices[model]
+
+
+def _row(clips, finished, prefix, prices):
+    """One row of the cost table: System 1 (`s1`) or System 2 (`s2`) of one condition."""
+    model = clips[{"s1": "system1", "s2": "system2"}[prefix]].iloc[0]
+    input_tokens = int(clips[f"{prefix}_input_tokens"].sum())
+    output_tokens = int(clips["s2_output_tokens"].sum()) if prefix == "s2" else 0
+    price = _price(model, prices)
+    return {
+        "condition": clips["condition"].iloc[0], "subject": clips["subject"].iloc[0],
+        "model": model, "finished": finished, "clips": len(clips),
+        "decisions": int(clips["decisions"].sum()), "calls": int(clips[f"{prefix}_calls"].sum()),
+        "input_tokens": input_tokens, "output_tokens": output_tokens,
+        "input_per_mtok": price["input_per_mtok"], "output_per_mtok": price["output_per_mtok"],
+        "dollars": dollars(input_tokens, output_tokens, price),
+        "latency_hours": clips[f"{prefix}_latency_s"].sum() / 3600,
+        "waited_hours": clips[f"{prefix}_waited_s"].sum() / 3600,
+        "retries": int(clips[f"{prefix}_retries"].sum()),
+    }
+
+
+def cost_table(root, prices):
+    """One row per condition and model, for the conditions found under `root`."""
+    rows = []
+    for condition in CONDITIONS:
+        finished = Path(root) / f"{condition}_clips.csv"
+        progress = Path(root) / "logs" / f"{condition}_clips_progress.csv"
+        path = finished if finished.is_file() else progress
+        if not path.is_file():
+            continue
+        clips = pd.read_csv(path)
+        if clips.empty:
+            continue
+        rows.append(_row(clips, finished.is_file(), "s1", prices))
+        if clips["system2"].iloc[0] != "none":
+            rows.append(_row(clips, finished.is_file(), "s2", prices))
+    return pd.DataFrame(rows)
+
+
+def write_table(root, prices, output_path):
+    table = cost_table(root, prices)
+    if table.empty:
+        raise FileNotFoundError(f"no clip table and no progress file under {root}: "
+                                "run `invoke run-s1` first.")
+    table.to_csv(output_path, index=False)
+    return table

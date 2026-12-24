@@ -10,9 +10,10 @@ After `invoke fetch`, this folder holds:
   Super Mario Bros, from `mario.stimuli`) and `mario.scenes/` (the scene clips of the
   CNeuroMod `mario` dataset, with their start states). Linked by
   `invoke fetch-mario-data --source /path`.
-- `MANIFEST.json` — what each asset resolved to. Written by `invoke fetch`.
+- `MANIFEST.json` — what each asset resolved to, with the paths of this machine. Written
+  by `invoke fetch`.
 
-Nothing here is tracked in git except `MANIFEST.json`.
+Nothing here is tracked in git.
 
 ## Access
 

@@ -55,3 +55,69 @@ def test_confidence_and_entropy():
     assert np.isclose(confidence(uniform), 1 / 9)
     assert np.isclose(entropy(uniform), np.log(9))
     assert entropy(np.eye(9)[0]) == 0.0
+
+
+class Interrupted(Exception):
+    pass
+
+
+class StoppingClips(ToyClips):
+    """The made-up game, stopped once: at the reset of a clip, or at a step inside it."""
+
+    def __init__(self, stop_clip, stop_step=None, **kwargs):
+        super().__init__(**kwargs)
+        self._stop_clip, self._stop_step, self._steps = stop_clip, stop_step, 0
+
+    def reset(self, clip):
+        self._steps = 0
+        if clip.clip_code == self._stop_clip and self._stop_step is None:
+            self._stop_clip = None
+            raise Interrupted
+        return super().reset(clip)
+
+    def step(self, action):
+        self._steps += 1
+        if self._clip.clip_code == self._stop_clip and self._steps == self._stop_step:
+            self._stop_clip = None
+            raise Interrupted
+        return super().step(action)
+
+
+def play_stopped_once(tmp_path, env):
+    """Play s1s2 on `env`, which stops once, then run the same call again."""
+    settings = Settings("s1s2", 2, 1, 2, 1)
+    paths = [tmp_path / f"s1s2_{kind}.csv" for kind in ("decisions", "hints", "clips")]
+    system1, system2, trigger = StubSystem1(seed=0), StubSystem2(), ConfidenceTrigger(0.6, 5)
+    try:
+        play(env, system1, system2, trigger, settings, *paths)
+    except Interrupted:
+        assert not paths[2].is_file()  # the clip table marks a finished run
+        play(env, system1, system2, trigger, settings, *paths)
+    return [pd.read_csv(path) for path in paths]
+
+
+def test_resume_between_clips_gives_the_same_tables(tmp_path):
+    whole = run(tmp_path / "whole", "s1s2", with_system2=True)
+    resumed = play_stopped_once(tmp_path / "resumed", StoppingClips("toy001", n_clips=2))
+    for one, two in zip(whole, resumed):
+        pd.testing.assert_frame_equal(one, two)
+
+
+def test_resume_inside_a_clip_plays_it_once(tmp_path):
+    decisions, hints, clips = play_stopped_once(
+        tmp_path, StoppingClips("toy001", stop_step=3, n_clips=3))
+    assert list(clips["clip_code"]) == ["toy000", "toy001", "toy002"]
+    assert len(decisions) == clips["decisions"].sum()
+    assert len(hints) == clips["s2_calls"].sum()
+    assert not decisions.duplicated(["clip_code", "step"]).any()
+
+
+def test_a_line_cut_short_is_played_again(tmp_path):
+    whole = run(tmp_path, "s1", with_system2=False)
+    progress = tmp_path / "s1_clips_progress.csv"
+    lines = progress.read_text().splitlines()
+    progress.write_text("\n".join(lines[:-1] + [lines[-1][:20]]))  # no newline, cut short
+    (tmp_path / "s1_clips.csv").unlink()
+    again = run(tmp_path, "s1", with_system2=False)
+    assert list(again[2]["clip_code"]) == list(whole[2]["clip_code"])
+    assert len(again[0]) == again[2]["decisions"].sum()

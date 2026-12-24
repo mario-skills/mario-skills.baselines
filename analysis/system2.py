@@ -1,10 +1,10 @@
 """System 2: frames and the probabilities of System 1 in, a short hint in words out."""
 
 import base64
-import time
 from dataclasses import dataclass
 
 from analysis import prompts
+from analysis.retry import Patience
 
 
 @dataclass
@@ -33,9 +33,14 @@ class ClaudeSystem2:
     would mix two models in one condition. A refusal gives an empty hint and is logged.
     """
 
-    def __init__(self, model, effort, max_tokens):
+    def __init__(self, model, effort, max_tokens, max_wait_s=60.0, patience_s=3600.0):
         import anthropic
 
+        # Rate limits, server errors (overload included) and dropped connections are
+        # retried, on top of the client's own short retries.
+        self.patience = Patience(
+            "System 2", (anthropic.RateLimitError, anthropic.InternalServerError,
+                         anthropic.APIConnectionError), max_wait_s, patience_s)
         self.name = model
         self._effort = effort
         self._max_tokens = max_tokens
@@ -49,15 +54,13 @@ class ClaudeSystem2:
             for png in frames_png
         ]
         content.append({"type": "text", "text": prompts.system2_user_text(probabilities)})
-        start = time.perf_counter()
-        response = self._client.messages.create(
+        response, latency = self.patience.call(lambda: self._client.messages.create(
             model=self.name,
             max_tokens=self._max_tokens,
             system=prompts.SYSTEM2_SYSTEM,
             output_config={"effort": self._effort},
             messages=[{"role": "user", "content": content}],
-        )
-        latency = time.perf_counter() - start
+        ))
         text = ""
         if response.stop_reason == "end_turn":
             text = " ".join(b.text for b in response.content if b.type == "text").strip()
@@ -65,9 +68,9 @@ class ClaudeSystem2:
                       response.usage.output_tokens, response.stop_reason)
 
 
-def make_system2(kind, model, effort, max_tokens):
+def make_system2(kind, model, effort, max_tokens, max_wait_s=60.0, patience_s=3600.0):
     if kind == "stub":
         return StubSystem2()
     if kind == "claude":
-        return ClaudeSystem2(model, effort, max_tokens)
+        return ClaudeSystem2(model, effort, max_tokens, max_wait_s, patience_s)
     raise ValueError(f"unknown system2 kind: {kind!r} (expected 'claude' or 'stub')")

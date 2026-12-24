@@ -1,9 +1,13 @@
 """Play clips with System 1, and optionally System 2, and log every decision.
 
+The logs are saved after every clip, so that a run of several days can be stopped and
+resumed with the same command: clips already in the progress file are skipped.
+
 The game is paused while either system thinks: the emulator only advances when
 `env.step` is called. Latency is logged, never charged to the game.
 """
 
+import shutil
 from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
@@ -91,41 +95,106 @@ def _save_frame(settings, clip, step, frame):
         Image.fromarray(frame).save(settings.frames_dir / f"{clip.clip_code}_{step:05d}.png")
 
 
-def summarise_clip(clip, rows, hints, settings, system1_name, system2_name):
-    """One row per clip: what happened, and what it cost."""
+def summarise_clip(clip, rows, hints, settings, system1_name, system2_name, retries):
+    """One row per clip: what happened, and what it cost.
+
+    `retries` holds the refused calls and the seconds waited during the clip.
+    """
     return {
         "condition": settings.condition, "subject": clip.subject, "run_id": clip.run_id,
         "clip_code": clip.clip_code, "scene_id": clip.scene_id,
         "human_outcome": clip.human_outcome, "outcome": rows[-1]["outcome"],
         "decisions": len(rows), "x_traveled": rows[-1]["x_pos"] - rows[0]["x_pos"],
         "mean_confidence": float(np.mean([row["confidence"] for row in rows])),
-        "system1": system1_name, "s1_input_tokens": sum(r["s1_input_tokens"] for r in rows),
+        "system1": system1_name, "s1_calls": len(rows) + len(hints),
+        "s1_input_tokens": sum(r["s1_input_tokens"] for r in rows),
         "s1_latency_s": sum(r["s1_latency_s"] for r in rows),
         "system2": system2_name, "s2_calls": len(hints),
         "s2_input_tokens": sum(h["input_tokens"] for h in hints),
         "s2_output_tokens": sum(h["output_tokens"] for h in hints),
         "s2_latency_s": sum(h["latency_s"] for h in hints),
+        **retries,
     }
 
 
+HINT_COLUMNS = ["condition", "clip_code", "step", "hint_id", "hint", "stop_reason",
+                "latency_s", "input_tokens", "output_tokens"]
+
+
+def _retry_counters(system1, system2):
+    """Refused calls and seconds waited so far; zero for a stub, which never waits."""
+    counters = {}
+    for prefix, system in (("s1", system1), ("s2", system2)):
+        patience = getattr(system, "patience", None)
+        counters[f"{prefix}_retries"] = patience.retries if patience else 0
+        counters[f"{prefix}_waited_s"] = patience.waited_s if patience else 0.0
+    return counters
+
+
+def _append(path, rows, columns=None):
+    """Add rows to a table on disk; the header is written with the first rows."""
+    path = Path(path)
+    pd.DataFrame(rows, columns=columns).to_csv(path, mode="a", header=not path.is_file(),
+                                               index=False)
+
+
+def _finished_clips(progress_path, log_paths):
+    """The clips already played, read from the progress file.
+
+    A run can be stopped in the middle of a clip, or of a write: a last line cut short
+    is dropped from the progress file, and the rows of a clip that is not in the
+    progress file are dropped from the logs, so that the clip is played again once.
+    """
+    progress_path = Path(progress_path)
+    if not progress_path.is_file():
+        for path in log_paths:
+            Path(path).unlink(missing_ok=True)
+        return set()
+    progress = pd.read_csv(progress_path, dtype={"clip_code": str})
+    complete = progress.dropna(subset=[progress.columns[-1]])
+    if len(complete) < len(progress):
+        complete.to_csv(progress_path, index=False)
+    finished = set(complete["clip_code"])
+    for path in log_paths:
+        if Path(path).is_file():
+            log = pd.read_csv(path, dtype={"clip_code": str})
+            if not log["clip_code"].isin(finished).all():
+                log[log["clip_code"].isin(finished)].to_csv(path, index=False)
+    return finished
+
+
 def play(env, system1, system2, confidence_trigger, settings, decisions_path, hints_path,
-         clips_path):
-    """Play every clip of `env`; write the decision log, the hint log and the clip table."""
-    all_rows, all_hints, summaries = [], [], []
+         clips_path, progress_path=None):
+    """Play every clip of `env` that is not played yet, saving after each clip.
+
+    Writes the decision log, the hint log and the progress file (one row per clip
+    played so far). When every clip is played, the progress file is copied to the
+    clip table: the clip table exists only for a finished run.
+    """
+    decisions_path, hints_path, clips_path = map(Path, (decisions_path, hints_path, clips_path))
+    if progress_path is None:
+        progress_path = decisions_path.with_name(f"{settings.condition}_clips_progress.csv")
+    for path in (decisions_path, hints_path, clips_path, progress_path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+    finished = _finished_clips(progress_path, [decisions_path, hints_path])
     clips = env.clips()
+    if finished:
+        print(f"  resuming: {len(finished)} clip(s) already played")
     for index, clip in enumerate(clips):
+        if clip.clip_code in finished:
+            continue
+        before = _retry_counters(system1, system2)
         rows, hints = play_clip(env, clip, system1, system2, confidence_trigger, settings)
-        all_rows += rows
-        all_hints += hints
-        summaries.append(summarise_clip(clip, rows, hints, settings, system1.name,
-                                        system2.name if system2 is not None else "none"))
+        after = _retry_counters(system1, system2)
+        summary = summarise_clip(
+            clip, rows, hints, settings, system1.name,
+            system2.name if system2 is not None else "none",
+            {key: after[key] - before[key] for key in after})
+        _append(decisions_path, rows)
+        _append(hints_path, hints, HINT_COLUMNS)
+        _append(progress_path, [summary])  # last: this line is what marks the clip as played
         print(f"  clip {index + 1}/{len(clips)} {clip.clip_code} {clip.scene_id}: "
-              f"{summaries[-1]['outcome']} after {len(rows)} decisions, {len(hints)} hint(s)")
+              f"{summary['outcome']} after {len(rows)} decisions, {len(hints)} hint(s)",
+              flush=True)
     env.close()
-    for path in (decisions_path, hints_path, clips_path):
-        Path(path).parent.mkdir(parents=True, exist_ok=True)
-    pd.DataFrame(all_rows).to_csv(decisions_path, index=False)
-    hint_columns = ["condition", "clip_code", "step", "hint_id", "hint", "stop_reason",
-                    "latency_s", "input_tokens", "output_tokens"]
-    pd.DataFrame(all_hints, columns=hint_columns).to_csv(hints_path, index=False)
-    pd.DataFrame(summaries).to_csv(clips_path, index=False)
+    shutil.copyfile(progress_path, clips_path)

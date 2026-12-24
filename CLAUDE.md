@@ -9,7 +9,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Baseline 1 (`s1`):** Gemini Decision 2 answers one multiple-choice question over MariHA's nine actions, once every 4 frames.
 - **Baseline 2 (`s1s2`):** the same, and when the confidence of System 1 is low a Claude model writes a short hint that is added to the input of System 1. The game is paused during every call.
 
-**The handbook decides.** Design choices (models, trigger, clock, controls) are decided in the study's handbook, `mario-skills.handbook` (decision 0018 for these baselines), not here. Do not change what the experiment is without a decision there.
+**The handbook decides.** Design choices (models, trigger, clock, controls) are decided in the study's handbook, `mario-skills.handbook` (decision 0018 for these baselines, 0019 for the whole-subject runs), not here. Do not change what the experiment is without a decision there.
 
 **The code is throw-away** (handbook decision 0017): small, modular, specific to this task. Do not turn it into a platform.
 
@@ -29,7 +29,9 @@ Credentials come from the environment: `GEMINI_API_KEY` for System 1 (or `gcloud
 
 ```bash
 uv run invoke fetch           # MariHA's code, link to the Mario data, input manifest
-uv run invoke run             # the two baselines (calls paid APIs; skips steps whose output exists)
+uv run invoke run             # the two baselines for one subject (calls paid APIs; skips finished steps, resumes a stopped one)
+uv run invoke run --subject sub-03   # another subject: its own folder, output_data/sub-03/
+uv run invoke run-costs       # calls, tokens, dollars and hours so far (calls nothing)
 uv run invoke run --force     # clean everything first, then run from scratch
 uv run invoke run-smoke       # every step on a made-up game with stub models: no key, no data
 uv run invoke run-frame-probe # System 1 on saved frames at several downscale factors
@@ -45,9 +47,12 @@ uv run pytest                 # unit tests
 - `analysis/env.py` — `MarioClips` (MariHA's scene environment and curriculum, in colour, with its action and frame-skip wrappers only) and `ToyClips` (a made-up game for `--smoke` and the tests).
 - `analysis/system1.py`, `analysis/system2.py` — the API clients, each with a stub.
 - `analysis/trigger.py` — confidence, entropy and the confidence trigger.
-- `analysis/loop.py` — plays clips and writes the decision log, the hint log and the clip table.
+- `analysis/loop.py` — plays clips and writes the decision log, the hint log and the clip table. It saves after every clip and skips the clips of the progress file, so a stopped run resumes with the same command. The clip table is written only when every clip is played: it is the "step is done" marker.
+- `analysis/retry.py` — the patient retry of both API clients (`retry:` in `invoke.yaml`).
+- `analysis/costs.py` — the cost table, from the clip tables and `prices:` in `invoke.yaml`. **A price is never typed from memory:** it is read from the vendor's page, with the date and the source written beside it.
 - `analysis/confidence.py`, `analysis/frame_probe.py` — the confidence tables and the frame probe.
-- **A `--smoke` run uses the made-up game and stub models and writes to `output_data/smoke/`.** Nothing measured there is a result. Real runs write to `output_data/`.
+- **A `--smoke` run uses the made-up game and stub models and writes to `output_data/smoke/`.** Nothing measured there is a result. Real runs write to `output_data/<subject>/`, one folder per subject (`--subject`, default `subject` in `invoke.yaml`); the tables of two subjects never mix, and the trigger threshold of a subject is read from its own tables.
+- **Long runs** (days, in tmux, one process per subject) are described in README.md, "Long runs". `run-costs` is the one `run-{name}` task that does not skip when its output exists: it is cheap and follows a run that is still going.
 - **No fallback model for System 2**, on purpose: a refusal answered by another model would mix two models in one condition. A refusal gives an empty hint and is logged.
 - **Any result quoted anywhere comes from a committed table**, never typed by hand.
 
@@ -61,7 +66,7 @@ uv run pytest                 # unit tests
 
 **Fetching:** `fetch-mariha` clones MariHA's code at the commit given under `files:` in `invoke.yaml` (or links a checkout with `--source`); `fetch-mario-data` links the restricted Mario data with `--source` and never downloads it. The umbrella `fetch` routes `--mariha-source` and `--mario-data-source` to them. See **Data** below.
 
-- `invoke.yaml` — paths, the MariHA pin, and every setting of the experiment (models, clips, frames, trigger, frame probe)
+- `invoke.yaml` — paths, the MariHA pin, and every setting of the experiment (models, clips, frames, trigger, retry, prices, frame probe)
 - `tasks.py` — the invoke tasks; the logic is in `analysis/`
 - `source_data/CONTENT.md` and `output_data/CONTENT.md` — authoritative docs for what each data folder contains; update these when data assets change, do not duplicate their content elsewhere
 - `.claude/skills/` — each skill exists as a directory (the source you edit) and as a `.zip`. **Re-zip after editing a skill:** `cd .claude/skills && zip -qr <name>.zip <name> -x '*/.*'`
@@ -144,12 +149,12 @@ erasable in practice once pushed.
 
 ### Recording asset versions
 
-`fetch` writes `source_data/MANIFEST.json` and `run` writes
-`output_data/PROVENANCE.json` (see `airoh.provenance`). Between them they record
+`fetch` writes `source_data/MANIFEST.json` (not tracked here: it holds the paths of
+the machine) and `run` writes `output_data/PROVENANCE.json` (see `airoh.provenance`). Between them they record
 what each input actually resolved to — including the commit of a symlinked
 external checkout — and what produced the current outputs: the project's own
 commit and dirty flag, the environment, the manifest consumed, and a checksum
-per output file. Both are small and git-tracked.
+per output file. Both are small; only `PROVENANCE.json` is git-tracked.
 
 `PROVENANCE.json` changes on every run. That is the record working, not churn to
 suppress; do not try to make it stable.

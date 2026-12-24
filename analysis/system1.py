@@ -2,12 +2,12 @@
 
 import base64
 import os
-import time
 from dataclasses import dataclass
 
 import numpy as np
 
 from analysis import prompts
+from analysis.retry import Patience
 
 
 @dataclass
@@ -46,15 +46,16 @@ class GeminiSystem1:
     frames are sent.
     """
 
-    # The client already retries a refused call for about two minutes on its own, so
-    # a few attempts here already mean a long wait.
-    FIRST_WAIT_S, MAX_WAIT_S, MAX_ATTEMPTS = 5.0, 60.0, 4
-
-    def __init__(self, model, resolution, backend="developer", project=None, location=None):
+    def __init__(self, model, resolution, backend="developer", project=None, location=None,
+                 max_wait_s=60.0, patience_s=3600.0):
         from google import genai
+        from google.genai import _interactions_errors as errors
 
-        self.rate_limited, self.waited_s = 0, 0.0
-
+        # Rate limits, server errors and dropped connections (timeouts included) are
+        # retried, on top of the client's own short retries.
+        self.patience = Patience(
+            "System 1", (errors.RateLimitError, errors.InternalServerError,
+                         errors.APIConnectionError), max_wait_s, patience_s)
         self.name = model
         self._resolution = resolution
         if backend == "developer":
@@ -87,41 +88,19 @@ class GeminiSystem1:
             })
         if hint:
             content.append({"type": "text", "text": prompts.SYSTEM1_HINT_PREFIX + hint})
-        result, latency = self._create(content)
+        result, latency = self.patience.call(lambda: self._client.decisions.create(
+            model=self.name, input=content, questions=self._questions))
         by_key = result.answers["action"].probabilities
         probabilities = np.array([by_key[key] for key in prompts.ACTION_KEYS], dtype=float)
         return Decision(probabilities / probabilities.sum(), latency,
                         int(result.usage.total_input_tokens or 0))
 
 
-    def _create(self, content):
-        """One call, retried with a growing wait when the API says the rate is too high.
-
-        Returns the result and the latency of the call that succeeded: waits are
-        not counted, and are added up in `self.waited_s`.
-        """
-        from google.genai._interactions_errors import RateLimitError
-
-        wait = self.FIRST_WAIT_S
-        for attempt in range(self.MAX_ATTEMPTS):
-            start = time.perf_counter()
-            try:
-                result = self._client.decisions.create(
-                    model=self.name, input=content, questions=self._questions)
-                return result, time.perf_counter() - start
-            except RateLimitError:
-                if attempt == self.MAX_ATTEMPTS - 1:
-                    raise
-                self.rate_limited += 1
-                self.waited_s += wait
-                time.sleep(wait)
-                wait = min(2 * wait, self.MAX_WAIT_S)
-
-
 def make_system1(kind, model, resolution, seed, backend="developer", project=None,
-                 location=None):
+                 location=None, max_wait_s=60.0, patience_s=3600.0):
     if kind == "stub":
         return StubSystem1(seed)
     if kind == "gemini":
-        return GeminiSystem1(model, resolution, backend, project, location)
+        return GeminiSystem1(model, resolution, backend, project, location, max_wait_s,
+                             patience_s)
     raise ValueError(f"unknown system1 kind: {kind!r} (expected 'gemini' or 'stub')")
