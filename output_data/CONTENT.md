@@ -1,23 +1,27 @@
 # Output Data
 
-Written by `invoke run` (and by `invoke run-frame-probe`), **one folder per subject**:
-`sub-01/`, `sub-03/`, and so on (`--subject`, default `subject` in `invoke.yaml`). The
-tables at the top of each subject folder are small and **tracked in git**: the paper hub
-reads them from a clone it never runs.
+Written by `invoke run` (and by the `run-` tasks that are not part of it). Two places
+per experiment (`--experiment`, default `experiment` in `invoke.yaml`; handbook decision
+0020): small tables, tracked here, and a dataset for everything large.
 
-In each `<subject>/`:
+## `tables/<experiment>/<subject>/`
+
+For example `tables/pilot-02/sub-01/`. Small and **tracked in git**: the paper hub reads
+these tables from a clone it never runs.
 
 - `s1_clips.csv` — baseline 1, System 1 alone: one row per clip, with the outcome
-  (`completed`, `died` or `timeout`), the number of decisions, the distance travelled,
-  the mean confidence, the calls, tokens and latency of each system, and the refused
-  calls and seconds waited (`s1_retries`, `s1_waited_s`, `s2_retries`, `s2_waited_s`).
-  It exists only when every clip is played. Written by `run-s1`.
+  (`completed`, `died` or `timeout`), the number of decisions, the number of game
+  frames played (`frames`), the distance travelled (`x_traveled`: Mario's position at
+  the end minus his position after the first decision), the mean confidence, the calls,
+  tokens and latency of each system, and the refused calls and seconds waited
+  (`s1_retries`, `s1_waited_s`, `s2_retries`, `s2_waited_s`). It exists only when every
+  clip asked for is played. Written by `run-s1`.
 - `s1_confidence_by_outcome.csv` — confidence and entropy of System 1 alone, by clip
   outcome and by number of decisions before the end of the clip. Written by
   `run-confidence`.
 - `s1_confidence_quantiles.csv` — quantiles of the confidence of System 1 alone. The
-  trigger threshold of baseline 2 for the same subject is read here. Written by
-  `run-confidence`.
+  trigger threshold of baseline 2 for the same subject and experiment is read here.
+  Written by `run-confidence`.
 - `s1s2_clips.csv` — baseline 2, System 1 with hints of System 2: the same columns as
   `s1_clips.csv`; `s2_calls` and the `s2_` columns count the calls to System 2. Written
   by `run-s1s2`.
@@ -29,17 +33,48 @@ In each `<subject>/`:
   rewritten at every call.
 - `frame_probe.csv` — decisions of System 1 on saved frames at several downscale
   factors, compared with the first factor. Written by `run-frame-probe`.
+- `s1_replay_check.csv`, `s1s2_replay_check.csv` — one row per clip: the clip table
+  against the replay of the clip's recording. `replayed` (a replay exists),
+  `frames_agree` (the replay has as many frames as were played), `died_agrees` (a life
+  is lost in the replay exactly when the outcome is `died`), and `x_difference`, the
+  distance of the replay (`replay_x_traveled`, from the scroll registers) minus
+  `x_traveled`: the two are not the same measure. Written by `run-replay-check`.
 
-At the top of `output_data/`:
+## `<experiment>/`: the dataset of an experiment
 
-- `PROVENANCE.json` — the commit, environment, inputs and output checksums of the last
-  `invoke run`, whichever subject it was for.
+`pilot-02/` is a datalad dataset, registered here as a subdataset. This repository
+records its commit and carries none of its files; they are pushed to the remotes named
+under `output_datasets:` in `invoke.yaml`, and restored in a fresh clone with
+`invoke get-output-dataset --name pilot-02` (the address of the remote is read from the
+environment variable `MARIO_SKILLS_STORE`). An experiment is one set of settings, for
+every subject and both conditions. Each condition has its folder, `cond-s1/` and
+`cond-s1s2/`, a tree with the names of `mario.scenes` and a `run` entity in the names of
+the clips:
 
-Not tracked:
-
+- `<subject>/<session>/gamelogs/<subject>_<session>_task-mario_run-NN_level-L_scene-S_clip-<code>.bk2`
+  — one recording per attempt of the agent: the buttons, and the state of the game
+  at the start of the human clip. Written by `run-s1` and `run-s1s2`. **It embeds
+  restricted data** (the start state is cut from a human recording): the datasets
+  are shared like the Mario data, never made public.
+- `..._recording.mp4`, `..._summary.json`, `..._variables.json`, next to each
+  recording — the video of the attempt, its summary (frames, score, lives lost,
+  distance) and the game variables of every frame. Written by `run-replays`.
+- `<subject>/<session>/func/<subject>_<session>_task-mario_run-NN_desc-scenes_events.tsv`
+  — the rows of the human table of `mario.scenes` for the clips the agent played.
+  `onset`, `frame_start`, `phase`, `rep_index` and `level` are the human's (the
+  agent starts where the human did); `stim_file`, `outcome`, `duration` and
+  `frame_stop` are the agent's; `human_outcome` is added; the gameplay columns
+  (`ScoreGained` to `X_Traveled`) come from the replay and are `n/a` before
+  `run-replays`. Written by `run-s1` and `run-s1s2`, and again by `run-replays`.
 - `<subject>/logs/` — one row per decision (`s1_decisions.csv`, `s1s2_decisions.csv`),
   one row per hint (`s1_hints.csv`, `s1s2_hints.csv`, with the text of each hint), one
   row per clip played so far (`s1_clips_progress.csv`, `s1s2_clips_progress.csv`: what a
-  stopped run resumes from), and `frames/`, the frames saved for the probe.
-- `smoke/` — the same layout as a subject folder, written by `--smoke` runs with a
-  made-up game and stub models. **Never a result.**
+  stopped run resumes from), and `frames/`, the frames saved for the frame probe (by
+  `run-s1` only).
+
+## The rest
+
+- `PROVENANCE.json` — the commit, environment, inputs and output checksums of the last
+  `invoke run`, whichever subject and experiment it was for. Tracked.
+- `smoke/` — the tables and a `logs/` folder, written by `--smoke` runs with a made-up
+  game and stub models. Not tracked. **Never a result.**

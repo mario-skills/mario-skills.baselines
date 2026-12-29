@@ -35,13 +35,15 @@ Credentials are read from the environment, never from a file of this repository:
 ```bash
 uv run invoke run-smoke                                  # no key, no data, no cost
 uv run invoke fetch --mario-data-source /path/to/data    # MariHA's code, link to the data
+uv run invoke create-output-dataset --name pilot-02      # once per experiment: see "Recordings"
 uv run invoke run --max-clips 5                          # a first look: calls both APIs
 uv run invoke run --subject sub-03                       # every clip of one subject
 uv run invoke run-costs --subject sub-03                 # what it cost so far
 ```
 
-Each subject has its own folder, `output_data/<subject>/`; `--subject` defaults to
-`subject` in `invoke.yaml`.
+The tables of each subject have their own folder,
+`output_data/tables/<experiment>/<subject>/`. `--subject` and `--experiment` default to
+`subject` and `experiment` in `invoke.yaml`.
 
 `invoke run` calls paid APIs. Every step is skipped when its output exists: after
 editing code or `invoke.yaml`, use `invoke clean-{name}` for one step or
@@ -49,6 +51,55 @@ editing code or `invoke.yaml`, use `invoke clean-{name}` for one step or
 
 The models, the clips, the frames sent, the trigger, the retry, the prices and the frame
 probe are set in `invoke.yaml`. Every word sent to a model is in `analysis/prompts.py`.
+
+## Recordings
+
+Every attempt of the agent is recorded as one `.bk2` file (the buttons, and the state
+the clip starts from), so that it can be replayed as a video (handbook decision 0020).
+The recordings of an **experiment** (every subject and both conditions, with one set of
+settings) live in a [datalad](https://www.datalad.org/) dataset of their own, with the
+decision logs and the saved frames. The dataset is registered here as a subdataset under
+`output_data/`: this repository records its commit and carries none of its files. The
+small tables stay in this repository.
+
+```
+output_data/pilot-02/                 the dataset of the experiment
+  cond-s1/sub-01/ses-001/gamelogs/    recordings, and their replays
+  cond-s1/sub-01/ses-001/func/        events tables
+  cond-s1/sub-01/logs/                decision log, hint log, progress file, frames/
+  cond-s1s2/...                       the same, for the second baseline
+output_data/tables/pilot-02/sub-01/   the tables, tracked in git
+```
+
+`experiment:` in `invoke.yaml` names the current experiment (`--experiment` overrides
+it), `output_datasets:` declares the datasets, and `remotes:` says where they are pushed.
+
+```bash
+export MARIO_SKILLS_STORE=ssh://<host>/<folder>          # where the datasets are pushed; never written in a file
+uv run invoke create-output-dataset --name pilot-02      # the dataset, its registration here, its remote
+uv run invoke run-s1 --max-clips 2                       # records, then saves the dataset
+uv run invoke run-replays                                # a video, a summary and the game variables per clip
+uv run invoke run-replay-check                           # does the game replay exactly?
+uv run invoke push-output-dataset --name pilot-02        # publishes the files to the remote
+uv run invoke get-output-dataset --name pilot-02 --content   # in a fresh clone
+```
+
+- **A run needs its dataset to exist**, and says so otherwise: it creates nothing.
+- **A run saves its own folder of the dataset when it ends or stops** (one subject, one
+  condition: another subject can be running in the same dataset): one commit in the dataset, and one
+  here that records it and touches nothing else. Nothing is pushed: `push-output-dataset`
+  is the only task that sends files anywhere. Commit on a branch (`git checkout main` in
+  a clone made by the paper hub, which is on a detached HEAD).
+- **A clip is skipped by a resumed run only when its recording is there too.**
+- **Resuming on another machine needs the content of the logs**: a saved log is a link into
+  the dataset's annex. `get-output-dataset --content` brings it, and the run says so.
+- **`run-replays` uses `generate_replays.py` of `mario.scenes`**, in an environment of
+  its own that uv builds (`replays:` in `invoke.yaml`). The first call downloads it.
+- **The recordings embed restricted data** (the start state is cut from a human
+  recording). Push them only where the Mario data may live.
+- `clean-s1` and `clean-s1s2` remove the subject's folder of that condition from the
+  dataset, logs included; what was saved stays in the dataset's history.
+- A `--smoke` run records nothing.
 
 ## Long runs
 
@@ -72,7 +123,9 @@ uv run invoke run-costs --subject sub-01                   # any time, from anot
 - **`run-costs` turns the logged tokens into dollars** with the `prices:` of
   `invoke.yaml`. Read the prices again from their source before a long run: a cost is
   valid for the prices and the date written there.
-- After `--max-clips N`, the same command without it continues from clip N.
+- **A run made with `--max-clips N` counts as finished**: its clip table exists, so the
+  step is skipped. To go on from clip N, remove that table only (`s1_clips.csv` or
+  `s1s2_clips.csv`) and run the command without `--max-clips`.
 
 ## Tasks
 
@@ -81,18 +134,26 @@ uv run invoke run-costs --subject sub-01                   # any time, from anot
 | `fetch` | `fetch-mariha` and `fetch-mario-data`, then records the inputs in `source_data/MANIFEST.json`. |
 | `fetch-mariha` | Clones MariHA at the commit of `invoke.yaml`, or links a checkout (`--source`). |
 | `fetch-mario-data` | Links the Mario data (`--source`). It is restricted and never downloaded. |
-| `run` | `run-s1`, `run-confidence`, `run-s1s2`, `run-costs`, then records provenance. `--force`, `--max-clips`, `--subject`. |
-| `run-s1` | Baseline 1: System 1 alone. Resumes a stopped run. `--smoke`, `--max-clips`, `--subject`. |
-| `run-confidence` | Confidence of System 1 alone against the outcome of clips, and its quantiles. `--smoke`, `--subject`. |
-| `run-s1s2` | Baseline 2: System 1 with hints of System 2 on low confidence. Resumes a stopped run. `--smoke`, `--max-clips`, `--subject`. |
-| `run-costs` | Calls, tokens, dollars and hours by condition and model, from the clip tables and the prices of `invoke.yaml`. Calls nothing; rewritten every time. `--smoke`, `--subject`. |
-| `run-frame-probe` | Decisions of System 1 on saved frames at several downscale factors. Not part of `run`. `--smoke`, `--subject`. |
+| `run` | `run-s1`, `run-confidence`, `run-s1s2`, `run-costs`, then records provenance. `--force`, `--max-clips`, `--subject`, `--experiment`. |
+| `run-s1` | Baseline 1: System 1 alone. Records every clip in the dataset of the experiment, with its logs, and saves it. Resumes a stopped run. `--smoke`, `--max-clips`, `--subject`, `--experiment`. |
+| `run-confidence` | Confidence of System 1 alone against the outcome of clips, and its quantiles. `--smoke`, `--subject`, `--experiment`. |
+| `run-s1s2` | Baseline 2: System 1 with hints of System 2 on low confidence. Records and saves like `run-s1`. Resumes a stopped run. `--smoke`, `--max-clips`, `--subject`, `--experiment`. |
+| `run-costs` | Calls, tokens, dollars and hours by condition and model, from the clip tables and the prices of `invoke.yaml`. Calls nothing; rewritten every time. `--smoke`, `--subject`, `--experiment`. |
+| `run-frame-probe` | Decisions of System 1 on saved frames at several downscale factors. Not part of `run`. `--smoke`, `--subject`, `--experiment`. |
+| `run-replays` | Replays the recordings of one subject with `generate_replays.py` of `mario.scenes`: a video, a summary and the game variables next to each `.bk2`; fills the events tables; saves the dataset. Not part of `run`. `--condition`, `--subject`, `--experiment`, `--jobs`. |
+| `run-replay-check` | Compares each replay with the clip table (frames, death, distance) in `<condition>_replay_check.csv`. Not part of `run`. `--condition`, `--subject`, `--experiment`. |
+| `create-output-dataset` | From airoh: creates the dataset of an experiment (`--name`), registers it here and creates its remotes. Safe to repeat; pushes nothing. |
+| `save-output-dataset` | From airoh: saves a dataset (`--name`, `-m`, `--path` for one folder of it) and records its commit here. The runs call it themselves. |
+| `push-output-dataset` | From airoh: pushes a dataset, files included, to its remotes (`--name`, `--remote`). |
+| `get-output-dataset` | From airoh: restores a dataset in a fresh clone (`--name`, `--content`). |
 | `run-smoke` | Every step on a made-up game with stub models, into `output_data/smoke/`. |
 | `verify` | Checks that code, config, data and docs agree. Run it before committing. |
-| `clean` | `clean-s1`, `clean-confidence`, `clean-s1s2`, `clean-frame-probe` and `clean-costs`, for one subject (`--subject`). |
-| `clean-s1` | Removes the outputs of `run-s1`. |
+| `clean` | `clean-s1`, `clean-confidence`, `clean-s1s2`, `clean-frame-probe`, `clean-costs` and `clean-replay-check`, for one subject (`--subject`) in one experiment (`--experiment`, on every `clean-` task below that removes computed outputs). |
+| `clean-s1` | Removes the outputs of `run-s1`: its table, and the subject's folder of `cond-s1/` in the dataset, logs included. |
 | `clean-confidence` | Removes the outputs of `run-confidence`. |
-| `clean-s1s2` | Removes the outputs of `run-s1s2`. |
+| `clean-s1s2` | Removes the outputs of `run-s1s2`: its table, and the subject's folder of `cond-s1s2/` in the dataset, logs included. |
+| `clean-replays` | Removes the videos, summaries and game variables of one subject; the recordings stay. `--condition`. |
+| `clean-replay-check` | Removes the table of `run-replay-check`. `--condition`. |
 | `clean-frame-probe` | Removes the output of `run-frame-probe`. |
 | `clean-costs` | Removes the output of `run-costs`. |
 | `clean-source` | `clean-mariha` and `clean-mario-data`. Never called by `clean`. |
@@ -109,7 +170,9 @@ See `source_data/CONTENT.md` for the inputs and who can get them, and
 ## Status
 
 The loop, the tables and the smoke test run with stub models. System 1 has answered
-calls through Vertex AI (handbook run entry of 2026-12-23). **The real game has not been
-played and System 2 has not been called**: the Claude client and the MariHA environment
-adapter are written from the documentation and the code of each, and are untested. The
-runs are logged in the handbook, not here.
+calls through Vertex AI (handbook run entry of 2026-12-23) and has played a first
+handful of real clips (run entry of 2026-12-28), before recordings existed. The
+recordings, their replays and the replay check have been tried on the real game with
+the stub of System 1 only. **System 2 has not been called**: the Claude client is
+written from the documentation and is untested. The runs are logged in the handbook,
+not here.

@@ -29,12 +29,16 @@ def clip_row(**values):
     return {**row, **values}
 
 
+def logs_dirs(tmp_path):
+    return {condition: tmp_path / condition / "logs" for condition in ("s1", "s1s2")}
+
+
 def test_cost_table_from_a_finished_and_a_running_condition(tmp_path):
-    (tmp_path / "logs").mkdir()
+    logs_dirs(tmp_path)["s1"].mkdir(parents=True)
     pd.DataFrame([clip_row(), clip_row()]).to_csv(tmp_path / "s1s2_clips.csv", index=False)
     pd.DataFrame([clip_row(condition="s1", system2="none")]).to_csv(
-        tmp_path / "logs" / "s1_clips_progress.csv", index=False)
-    table = cost_table(tmp_path, PRICES).set_index(["condition", "model"])
+        logs_dirs(tmp_path)["s1"] / "s1_clips_progress.csv", index=False)
+    table = cost_table(tmp_path, logs_dirs(tmp_path), PRICES).set_index(["condition", "model"])
     assert len(table) == 3  # no row for a System 2 that was not there
     assert not table.loc[("s1", "fast"), "finished"]
     fast, slow = table.loc[("s1s2", "fast")], table.loc[("s1s2", "slow")]
@@ -47,7 +51,7 @@ def test_cost_table_from_a_finished_and_a_running_condition(tmp_path):
 def test_unknown_model_has_no_price(tmp_path):
     pd.DataFrame([clip_row(system1="unknown")]).to_csv(tmp_path / "s1s2_clips.csv", index=False)
     with pytest.raises(KeyError, match="no price"):
-        cost_table(tmp_path, PRICES)
+        cost_table(tmp_path, logs_dirs(tmp_path), PRICES)
 
 
 def test_stub_run_costs_nothing(tmp_path):
@@ -55,7 +59,7 @@ def test_stub_run_costs_nothing(tmp_path):
              tmp_path / "s1s2_clips.csv"]
     play(ToyClips(n_clips=2), StubSystem1(seed=0), StubSystem2(), ConfidenceTrigger(0.6, 5),
          Settings("s1s2", 2, 1, 2, 1), *paths)
-    table = cost_table(tmp_path, {})
+    table = cost_table(tmp_path, logs_dirs(tmp_path), {})
     assert list(table["model"]) == ["stub", "stub"]
     assert table["dollars"].sum() == 0
     clips = pd.read_csv(paths[2])

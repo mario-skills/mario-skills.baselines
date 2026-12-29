@@ -28,11 +28,46 @@ files:
     # source: /path/to/mariha/data
 
 # Which clips are played: the first `n_runs` runs of `subject` (null: every run).
-# `subject` is the default of `--subject`; each subject has its own folder,
-# output_data/<subject>/. The whole-subject runs use sub-01 and sub-03 (handbook
+# `subject` is the default of `--subject`; each subject has its own folder of tables,
+# output_data/tables/<experiment>/<subject>/. The whole-subject runs use sub-01 and sub-03 (handbook
 # decision 0019). A pilot keeps every run and limits the clips with `--max-clips`.
 subject: sub-01
 n_runs: null
+
+# Recordings (handbook decision 0020). Every attempt of the agent is recorded as one
+# `.bk2`, in the dataset of an experiment: a datalad dataset of its own, registered
+# here as a subdataset under output_data/ and pushed to the remotes it names. An
+# experiment holds every subject and both conditions (`cond-s1/`, `cond-s1s2/`) of one
+# set of settings; its label is a key-value pair. `experiment` is the default of
+# `--experiment`: it must be declared under `output_datasets`, and it names the folder
+# of the tables too, output_data/tables/<experiment>/.
+experiment: pilot-02
+
+# Where the datasets are pushed. `{name}` is the dataset's name; `${MARIO_SKILLS_STORE}`
+# is read from the environment when a task needs the address (for example
+# `ssh://<host>/<folder>`), so that the host and the path are not written here.
+remotes:
+  elm:
+    url: ${MARIO_SKILLS_STORE}/{name}
+
+output_datasets:
+  pilot-02:
+    path: output_data/pilot-02
+    remotes: [elm]
+
+# `invoke run-replays`: mario.scenes' generate_replays.py runs in an environment of
+# its own, built by uv with this Python and these packages. videogames_utils is
+# pinned at the last commit the script runs with: later ones removed the
+# `skip_first_step` argument it passes, and changed `make_mp4`.
+replays:
+  python: "3.12"
+  jobs: 4
+  packages:
+    - videogames_utils @ git+https://github.com/courtois-neuromod/videogames_utils.git@8fb8acb0b496a0349c45b5ce4676fd5e7485be8a
+    - joblib
+    - tqdm
+    - tqdm-joblib
+    - pandas
 
 # System 1: `gemini` (the Decisions API) or `stub`.
 system1:
@@ -95,7 +130,8 @@ prices:
     source: https://platform.claude.com/docs/en/about-claude/pricing
 
 # The confidence trigger. With `threshold: null`, the threshold is the `quantile` of
-# the confidence of System 1 alone, read from output_data/<subject>/s1_confidence_quantiles.csv.
+# the confidence of System 1 alone, read from s1_confidence_quantiles.csv of the same
+# subject and experiment.
 trigger:
   threshold: null
   quantile: 0.1

@@ -46,12 +46,16 @@ def _row(clips, finished, prefix, prices):
     }
 
 
-def cost_table(root, prices):
-    """One row per condition and model, for the conditions found under `root`."""
+def cost_table(tables_dir, logs_dirs, prices):
+    """One row per condition and model, for the conditions that were played.
+
+    `tables_dir` holds the clip tables of one subject, and `logs_dirs` gives the folder
+    of the progress file of each condition.
+    """
     rows = []
     for condition in CONDITIONS:
-        finished = Path(root) / f"{condition}_clips.csv"
-        progress = Path(root) / "logs" / f"{condition}_clips_progress.csv"
+        finished = Path(tables_dir) / f"{condition}_clips.csv"
+        progress = Path(logs_dirs[condition]) / f"{condition}_clips_progress.csv"
         path = finished if finished.is_file() else progress
         if not path.is_file():
             continue
@@ -64,10 +68,11 @@ def cost_table(root, prices):
     return pd.DataFrame(rows)
 
 
-def write_table(root, prices, output_path):
-    table = cost_table(root, prices)
+def write_table(tables_dir, logs_dirs, prices, output_path):
+    table = cost_table(tables_dir, logs_dirs, prices)
     if table.empty:
-        raise FileNotFoundError(f"no clip table and no progress file under {root}: "
+        raise FileNotFoundError(f"no clip table in {tables_dir} and no progress file: "
                                 "run `invoke run-s1` first.")
+    Path(output_path).parent.mkdir(parents=True, exist_ok=True)
     table.to_csv(output_path, index=False)
     return table

@@ -1,7 +1,8 @@
 """Play clips with System 1, and optionally System 2, and log every decision.
 
 The logs are saved after every clip, so that a run of several days can be stopped and
-resumed with the same command: clips already in the progress file are skipped.
+resumed with the same command: clips already in the progress file are skipped, unless
+the environment records its clips and the recording of one is missing.
 
 The game is paused while either system thinks: the emulator only advances when
 `env.step` is called. Latency is logged, never charged to the game.
@@ -72,7 +73,7 @@ def play_clip(env, clip, system1, system2, confidence_trigger, settings):
         step += 1
     for row in rows:
         row.update(outcome=info["outcome"], decisions_to_end=len(rows) - 1 - row["step"])
-    return rows, hints
+    return rows, hints, info["frames"]
 
 
 def _decision_row(clip, condition, step, decision, called_with_hint):
@@ -92,19 +93,24 @@ def _decision_row(clip, condition, step, decision, called_with_hint):
 def _save_frame(settings, clip, step, frame):
     if settings.save_frames_every and step % settings.save_frames_every == 0:
         settings.frames_dir.mkdir(parents=True, exist_ok=True)
-        Image.fromarray(frame).save(settings.frames_dir / f"{clip.clip_code}_{step:05d}.png")
+        path = settings.frames_dir / f"{clip.clip_code}_{step:05d}.png"
+        # A clip cut short and played again: its first frames may be links into the annex.
+        path.unlink(missing_ok=True)
+        Image.fromarray(frame).save(path)
 
 
-def summarise_clip(clip, rows, hints, settings, system1_name, system2_name, retries):
+def summarise_clip(clip, rows, hints, frames, settings, system1_name, system2_name, retries):
     """One row per clip: what happened, and what it cost.
 
-    `retries` holds the refused calls and the seconds waited during the clip.
+    `frames` is the number of game frames played, and `retries` holds the refused
+    calls and the seconds waited during the clip.
     """
     return {
         "condition": settings.condition, "subject": clip.subject, "run_id": clip.run_id,
         "clip_code": clip.clip_code, "scene_id": clip.scene_id,
         "human_outcome": clip.human_outcome, "outcome": rows[-1]["outcome"],
-        "decisions": len(rows), "x_traveled": rows[-1]["x_pos"] - rows[0]["x_pos"],
+        "decisions": len(rows), "frames": frames,
+        "x_traveled": rows[-1]["x_pos"] - rows[0]["x_pos"],
         "mean_confidence": float(np.mean([row["confidence"] for row in rows])),
         "system1": system1_name, "s1_calls": len(rows) + len(hints),
         "s1_input_tokens": sum(r["s1_input_tokens"] for r in rows),
@@ -138,12 +144,43 @@ def _append(path, rows, columns=None):
                                                index=False)
 
 
-def _finished_clips(progress_path, log_paths):
+def _writable(path):
+    """Make a log that was saved in a datalad dataset ready for new rows.
+
+    A saved file is a link into the annex, which is read-only: the link is replaced
+    by a copy of its file. A link whose file is not on this machine is an error: going
+    on without it would start the log, and the run, from nothing.
+    """
+    path = Path(path)
+    if not path.is_symlink():
+        return
+    if not path.exists():
+        raise FileNotFoundError(
+            f"{path} is saved in the dataset of the experiment, but its content is not on "
+            "this machine: run `invoke get-output-dataset --name <experiment> --content`.")
+    copy = path.with_name(path.name + ".copy")
+    shutil.copyfile(path, copy)  # the content only: the annexed file is read-only
+    copy.replace(path)
+
+
+def _unrecorded(env, clips):
+    """Codes of the clips whose recording should exist and is not there.
+
+    A recording saved in a datalad dataset is a link into its annex: the link counts,
+    whether or not the file behind it is on this machine.
+    """
+    paths = {clip.clip_code: env.recording(clip) for clip in clips}
+    return {code for code, path in paths.items()
+            if path is not None and not (path.is_symlink() or path.exists())}
+
+
+def _finished_clips(progress_path, log_paths, unrecorded=()):
     """The clips already played, read from the progress file.
 
     A run can be stopped in the middle of a clip, or of a write: a last line cut short
     is dropped from the progress file, and the rows of a clip that is not in the
     progress file are dropped from the logs, so that the clip is played again once.
+    The same goes for a clip in `unrecorded`: played, but its recording is missing.
     """
     progress_path = Path(progress_path)
     if not progress_path.is_file():
@@ -152,6 +189,10 @@ def _finished_clips(progress_path, log_paths):
         return set()
     progress = pd.read_csv(progress_path, dtype={"clip_code": str})
     complete = progress.dropna(subset=[progress.columns[-1]])
+    lost = complete["clip_code"].isin(set(unrecorded))
+    if lost.any():
+        print(f"  {lost.sum()} clip(s) played without a recording: played again")
+        complete = complete[~lost]
     if len(complete) < len(progress):
         complete.to_csv(progress_path, index=False)
     finished = set(complete["clip_code"])
@@ -176,18 +217,22 @@ def play(env, system1, system2, confidence_trigger, settings, decisions_path, hi
         progress_path = decisions_path.with_name(f"{settings.condition}_clips_progress.csv")
     for path in (decisions_path, hints_path, clips_path, progress_path):
         path.parent.mkdir(parents=True, exist_ok=True)
-    finished = _finished_clips(progress_path, [decisions_path, hints_path])
+    for path in (decisions_path, hints_path, progress_path):
+        _writable(path)
     clips = env.clips()
+    finished = _finished_clips(progress_path, [decisions_path, hints_path],
+                               _unrecorded(env, clips))
     if finished:
         print(f"  resuming: {len(finished)} clip(s) already played")
     for index, clip in enumerate(clips):
         if clip.clip_code in finished:
             continue
         before = _retry_counters(system1, system2)
-        rows, hints = play_clip(env, clip, system1, system2, confidence_trigger, settings)
+        rows, hints, frames = play_clip(env, clip, system1, system2, confidence_trigger,
+                                        settings)
         after = _retry_counters(system1, system2)
         summary = summarise_clip(
-            clip, rows, hints, settings, system1.name,
+            clip, rows, hints, frames, settings, system1.name,
             system2.name if system2 is not None else "none",
             {key: after[key] - before[key] for key in after})
         _append(decisions_path, rows)
