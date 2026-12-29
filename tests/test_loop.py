@@ -2,10 +2,11 @@
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from analysis import prompts, usage
 from analysis.env import ToyClips
-from analysis.loop import Settings, play
+from analysis.loop import ADDED_COLUMNS, Settings, play
 from analysis.system1 import StubSystem1
 from analysis.system2 import StubSystem2
 from analysis.trigger import ConfidenceTrigger, confidence, entropy
@@ -134,10 +135,11 @@ def test_each_clip_has_its_time_cpu_and_memory(tmp_path):
     assert clips.columns[-1] == "s2_waited_s"  # what `_finished_clips` relies on
 
 
-def test_an_older_progress_file_is_resumed(tmp_path):
+@pytest.mark.parametrize("lacking", [ADDED_COLUMNS, ADDED_COLUMNS[:3]])
+def test_an_older_progress_file_is_resumed(tmp_path, lacking):
     whole = run(tmp_path, "s1", with_system2=False)
     progress = tmp_path / "s1_clips_progress.csv"
-    older = pd.read_csv(progress, dtype=str).drop(columns=usage.COLUMNS).iloc[:1]
+    older = pd.read_csv(progress, dtype=str).drop(columns=lacking).iloc[:1]
     older.to_csv(progress, index=False)
     first_clip = progress.read_text().splitlines()[1]
     (tmp_path / "s1_clips.csv").unlink()
@@ -145,8 +147,9 @@ def test_an_older_progress_file_is_resumed(tmp_path):
     decisions, _, clips = run(tmp_path, "s1", with_system2=False)
     assert list(clips.columns) == list(whole[2].columns)
     assert list(clips["clip_code"]) == ["toy000", "toy001"]
-    assert clips[usage.COLUMNS].isna().all(axis=1).tolist() == [True, False]
+    assert clips[lacking].isna().all(axis=1).tolist() == [True, False]
+    assert clips["human_frames"].iloc[1] == 160
     assert clips["s2_waited_s"].tolist() == [0.0, 0.0]  # nothing shifted
-    kept = pd.read_csv(progress, dtype=str, keep_default_na=False).drop(columns=usage.COLUMNS)
+    kept = pd.read_csv(progress, dtype=str, keep_default_na=False).drop(columns=lacking)
     assert ",".join(kept.iloc[0]) == first_clip  # copied as it was, not played again
     assert not decisions.duplicated(["clip_code", "step"]).any()

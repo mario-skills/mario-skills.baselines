@@ -43,6 +43,29 @@ n_runs: null
 # of the tables too, output_data/tables/<experiment>/.
 experiment: pilot-02
 
+# Which clips an experiment plays, and for how long at most (handbook decision 0022).
+#   clips: `all`, or `first_per_scene` (one starting clip per scene, as MariHA scores).
+#   limit: `human` (the time the human took on that clip, MariHA's rule) or `scene`
+#          (`limit_multiplier` times the `limit_quantile` of the attempts that the same
+#          subject completed: `invoke run-scene-limits`).
+#   blind_tries: how many times the players that see nothing play each clip (none if absent).
+experiments:
+  pilot-02:
+    clips: all
+    limit: human
+  pilot-03:
+    clips: first_per_scene
+    limit: scene
+    limit_quantile: 0.95
+    limit_multiplier: 3
+    blind_tries: 5
+
+# The players that see nothing (`invoke run-blind`). The buttons of the subject are read
+# in these sessions, which must be unpacked; `jobs` tries are played at the same time.
+blind:
+  habits_sessions: [ses-001]
+  jobs: 5
+
 # Where the datasets are pushed. `{name}` is the dataset's name; `${MARIO_SKILLS_STORE}`
 # is read from the environment when a task needs the address (for example
 # `ssh://<host>/<folder>`), so that the host and the path are not written here.
@@ -53,6 +76,9 @@ remotes:
 output_datasets:
   pilot-02:
     path: output_data/pilot-02
+    remotes: [elm]
+  pilot-03:
+    path: output_data/pilot-03
     remotes: [elm]
 
 # `invoke run-replays`: mario.scenes' generate_replays.py runs in an environment of

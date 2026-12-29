@@ -15,9 +15,12 @@ these tables from a clone it never runs.
   the end minus his position after the first decision), the mean confidence, the calls,
   tokens and latency of each system, what the process used (below), and the refused
   calls and seconds waited (`s1_retries`, `s1_waited_s`, `s2_retries`, `s2_waited_s`).
+  `human_frames` is what the human took on that clip, `frame_limit` the longest attempt
+  allowed, and `within_human_time` whether the agent completed the scene in no more
+  frames than the human took, whatever the human's outcome.
   `wall_s` is the duration of the clip, waits for the API included; `cpu_s` is the CPU
   time of the process, emulator included and all threads added up; `peak_rss_mb` is
-  the peak memory of the process since it started, not of that clip alone. The three
+  the peak memory of the process since it started, not of that clip alone. These six
   are empty for a clip played before they were measured, and absent from a table
   finished before then. The table exists only when every clip asked for is played; a later run that asks for more clips removes it, and writes
   it again at its end. Written by `run-s1`.
@@ -47,6 +50,17 @@ these tables from a clone it never runs.
   is lost in the replay exactly when the outcome is `died`), and `x_difference`, the
   distance of the replay (`replay_x_traveled`, from the scroll registers) minus
   `x_traveled`: the two are not the same measure. Written by `run-replay-check`.
+
+- `scene_limits.csv` — for an experiment whose limit is set by scene (`pilot-03`): one row
+  per scene, with the number of attempts the participant completed, their median, quantile
+  and slowest durations in game frames (60 per second), the `quantile` and `multiplier`
+  used, and `limit_frames`, the longest attempt allowed. Written by `run-scene-limits`.
+- `blind_clips.csv` — the controls that never look at the game: one row per `player`
+  (`human_habits` or `random_right`), `try` and clip, with the columns of `s1_clips.csv`
+  that describe the play. Written by `run-blind`.
+- `human_habits.csv` — how many times the participant went from one action (`after`, a
+  row) to another (a column), one decision (4 frames) apart; the row `start` counts the
+  first action of each clip. Written by `run-blind`.
 
 ## `<experiment>/`: the dataset of an experiment
 
