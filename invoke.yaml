@@ -47,7 +47,7 @@ experiment: pilot-03
 # Which clips an experiment plays, and for how long at most (handbook decision 0022).
 #   clips: `all`, `first_per_scene` (one starting clip per scene, as MariHA scores), or
 #          `spread_per_scene` (`clips_per_scene` starting clips, spaced evenly over the
-#          clips of the scene: handbook decision 0025, proposed).
+#          clips of the scene: handbook decision 0025).
 #   limit: `human` (the time the human took on that clip, MariHA's rule) or `scene`
 #          (`limit_multiplier` times the `limit_quantile` of the attempts that the same
 #          subject completed: `invoke run-scene-limits`).

@@ -152,7 +152,7 @@ Each experiment names its rules under `experiments:` in `invoke.yaml` (handbook 
   limits. An experiment is about one participant: nothing is pooled across subjects.
 - `pilot-04` scores under the same limits, from several starting clips per scene
   (`clips_per_scene`), spaced evenly over the clips of the participant by MariHA
-  (`source_data/mariha/mariha/eval/spawns.py`; handbook decision 0025, proposed). A scene with fewer clips
+  (`source_data/mariha/mariha/eval/spawns.py`; handbook decision 0025). A scene with fewer clips
   plays each of them once. The clips depend on the sessions that are on the machine: play
   every condition of the experiment where the same ones are. Its dataset has no remote yet.
 

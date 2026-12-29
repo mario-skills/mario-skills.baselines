@@ -9,7 +9,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Baseline 1 (`s1`):** Gemini Decision 2 answers one multiple-choice question over MariHA's nine actions, once every 4 frames.
 - **Baseline 2 (`s1s2`):** the same, and when the confidence of System 1 is low a Claude model writes a short hint that is added to the input of System 1. The game is paused during every call.
 
-**The handbook decides.** Design choices (models, trigger, clock, controls) are decided in the study's handbook, `mario-skills.handbook` (decision 0018 for these baselines, 0019 for the whole-subject runs, 0020 for the recordings, 0022 for the scoring rules, 0025 (proposed) for the starting clips of `pilot-04`), not here. Do not change what the experiment is without a decision there.
+**The handbook decides.** Design choices (models, trigger, clock, controls) are decided in the study's handbook, `mario-skills.handbook` (decision 0018 for these baselines, 0019 for the whole-subject runs, 0020 for the recordings, 0022 for the scoring rules, 0025 for the starting clips of `pilot-04`), not here. Do not change what the experiment is without a decision there.
 
 **We change MariHA as little as possible.** We use what it already does, with its formats and names, and add something of our own only when the study cannot do without it. Before proposing a format, a tool or a decision, read how MariHA's `main` (its scripts included) and `mario.scenes` do it.
 
