@@ -204,6 +204,17 @@ def _finished_clips(progress_path, log_paths, unrecorded=()):
     return finished
 
 
+def is_fresh(clips_path, clips):
+    """Whether a clip table holds every clip that the current run asks for.
+
+    A table left by a shorter run (`--max-clips`) is stale. One that holds more clips
+    than asked is fresh. Only the clips are compared, not the settings: an experiment is
+    one set of settings (handbook decision 0020).
+    """
+    played = set(pd.read_csv(clips_path, dtype={"clip_code": str})["clip_code"])
+    return {clip.clip_code for clip in clips} <= played
+
+
 def play(env, system1, system2, confidence_trigger, settings, decisions_path, hints_path,
          clips_path, progress_path=None):
     """Play every clip of `env` that is not played yet, saving after each clip.

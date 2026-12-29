@@ -13,6 +13,9 @@ S1_TABLES = ["s1_clips.csv"]
 CONFIDENCE_TABLES = ["s1_confidence_by_outcome.csv", "s1_confidence_quantiles.csv"]
 S1S2_TABLES = ["s1s2_clips.csv"]
 FRAME_PROBE_TABLES = ["frame_probe.csv"]
+# Tables computed from the clips of a condition: stale as soon as its clip table is.
+TABLES_FROM_CLIPS = {"s1": [*CONFIDENCE_TABLES, "s1_replay_check.csv"],
+                     "s1s2": ["s1s2_replay_check.csv"]}
 COSTS_TABLES = ["costs.csv"]
 # What the replay of a recording writes next to it (mario.scenes, generate_replays.py).
 REPLAY_SUFFIXES = ["_recording.mp4", "_summary.json", "_variables.json"]
@@ -160,13 +163,19 @@ def play_condition(c, condition, smoke, max_clips, subject=None, confidence_trig
     Saved clip by clip: a run that was stopped resumes where it stopped. Every attempt
     is recorded in the dataset of the experiment, next to the logs, and the dataset is
     saved when the run ends or stops. A smoke run records nothing.
+
+    Skipped when the clip table holds every clip asked for. A table that lacks some (left
+    by a shorter `--max-clips` run) is stale: it is removed with the tables computed from
+    the same clips, and the run goes on from the clips already played.
     """
-    from analysis.loop import Settings, play
+    from analysis.loop import Settings, is_fresh, play
 
     clips_path = tables_root(c, smoke, subject, experiment) / f"{condition}_clips.csv"
     if clips_path.is_file():
-        print(f"🫧 Skipping {condition} ({clips_path} exists)")
-        return
+        listing = make_env(c, smoke, max_clips, subject)  # lists the clips, plays nothing
+        if is_fresh(clips_path, listing.clips()):
+            print(f"🫧 Skipping {condition} ({clips_path} holds every clip asked for)")
+            return
     record_dir = None if smoke else existing_condition_root(c, condition, experiment)
     logs = logs_root(c, condition, smoke, subject, experiment)
     s1, s2 = c.config.get("system1"), c.config.get("system2")
@@ -182,6 +191,10 @@ def play_condition(c, condition, smoke, max_clips, subject=None, confidence_trig
     print(f"🎮 Playing {condition} with {system1.name}"
           + (f" and {system2.name}" if system2 is not None else ""))
     env = make_env(c, smoke, max_clips, subject, record_dir=record_dir)
+    if clips_path.is_file():
+        print(f"♻️  {clips_path} lacks clips of this run: removed, played clips are kept")
+        for name in (clips_path.name, *TABLES_FROM_CLIPS[condition]):
+            remove(clips_path.with_name(name))
     try:
         play(env, system1, system2, confidence_trigger, settings,
              decisions_path=logs / f"{condition}_decisions.csv",
@@ -311,7 +324,7 @@ def run_s1(c, smoke=False, max_clips=None, subject=None, experiment=None):
     Writes s1_clips.csv and, in the dataset of the experiment, one recording (.bk2) per
     clip, the decision log and sampled frames. The dataset is saved at the end.
     Saved clip by clip: the same command resumes a run that was stopped.
-    Skipped when s1_clips.csv exists.
+    Skipped when s1_clips.csv holds every clip asked for; a stale one is removed.
     """
     play_condition(c, "s1", smoke, max_clips, subject, experiment=experiment)
 
@@ -345,7 +358,8 @@ def run_s1s2(c, smoke=False, max_clips=None, subject=None, experiment=None):
     The game is paused during every call. The threshold comes from invoke.yaml, or
     from the confidence quantiles of run-confidence for the same subject and experiment.
     Saved clip by clip, with one recording (.bk2) per clip in the dataset of the experiment: the
-    same command resumes a run that was stopped. Skipped when s1s2_clips.csv exists.
+    same command resumes a run that was stopped. Skipped when s1s2_clips.csv holds every
+    clip asked for; a stale one is removed.
     """
     from analysis.confidence import threshold_at
     from analysis.trigger import ConfidenceTrigger
@@ -486,10 +500,11 @@ def run(c, force=False, max_clips=None, subject=None, experiment=None):
     The two baselines for one subject: System 1 alone, its confidence tables, System 1
     with System 2, then the cost table.
 
-    Calls both APIs and costs money. Each step is skipped when its output exists, and a
-    step that was stopped resumes; `--force` cleans the subject's outputs first. Nothing
-    is fetched here: a missing input is an error that points at `invoke fetch`. The
-    recordings and the logs go to the dataset of the experiment.
+    Calls both APIs and costs money. Each step is skipped when its output exists (for the
+    two baselines: when it holds every clip asked for), and a step that was stopped
+    resumes; `--force` cleans the subject's outputs first. Nothing is fetched here: a
+    missing input is an error that points at `invoke fetch`. The recordings and the logs
+    go to the dataset of the experiment.
     """
     from airoh.provenance import record_run
 

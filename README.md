@@ -76,9 +76,10 @@ The tables of each subject have their own folder,
 `output_data/tables/<experiment>/<subject>/`. `--subject` and `--experiment` default to
 `subject` and `experiment` in `invoke.yaml`.
 
-`invoke run` calls paid APIs. Every step is skipped when its output exists: after
-editing code or `invoke.yaml`, use `invoke clean-{name}` for one step or
-`invoke run --force` for all of them.
+`invoke run` calls paid APIs. Every step is skipped when its output exists (`run-s1` and
+`run-s1s2`: when it holds every clip asked for, see "Long runs"). After editing code or
+`invoke.yaml`, use `invoke clean-{name}` for one step or `invoke run --force` for all of
+them.
 
 The models, the clips, the frames sent, the trigger, the retry, the prices and the frame
 probe are set in `invoke.yaml`. Every word sent to a model is in `analysis/prompts.py`.
@@ -154,9 +155,11 @@ uv run invoke run-costs --subject sub-01                   # any time, from anot
 - **`run-costs` turns the logged tokens into dollars** with the `prices:` of
   `invoke.yaml`. Read the prices again from their source before a long run: a cost is
   valid for the prices and the date written there.
-- **A run made with `--max-clips N` counts as finished**: its clip table exists, so the
-  step is skipped. To go on from clip N, remove that table only (`s1_clips.csv` or
-  `s1s2_clips.csv`) and run the command without `--max-clips`.
+- **To go on after a run made with `--max-clips N`, run the command without it** (or with
+  a larger N). A step is skipped only when its clip table holds every clip asked for. A
+  table that lacks some is stale: it is removed, with the confidence tables and the
+  replay check made from the same clips, and the clips already played are kept, not paid
+  for again. Only the clips are compared: changed settings need a new experiment.
 
 ## Tasks
 

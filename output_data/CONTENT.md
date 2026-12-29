@@ -15,7 +15,8 @@ these tables from a clone it never runs.
   the end minus his position after the first decision), the mean confidence, the calls,
   tokens and latency of each system, and the refused calls and seconds waited
   (`s1_retries`, `s1_waited_s`, `s2_retries`, `s2_waited_s`). It exists only when every
-  clip asked for is played. Written by `run-s1`.
+  clip asked for is played; a later run that asks for more clips removes it, and writes
+  it again at its end. Written by `run-s1`.
 - `s1_confidence_by_outcome.csv` — confidence and entropy of System 1 alone, by clip
   outcome and by number of decisions before the end of the clip. Written by
   `run-confidence`.
