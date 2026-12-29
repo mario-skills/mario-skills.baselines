@@ -1,0 +1,3 @@
+condition,subject,run_id,clip_code,scene_id,human_outcome,outcome,decisions,frames,x_traveled,mean_confidence,system1,s1_calls,s1_input_tokens,s1_latency_s,system2,s2_calls,s2_input_tokens,s2_output_tokens,s2_latency_s,s1_retries,s1_waited_s,s2_retries,s2_waited_s
+s1,sub-01,ses-001_run-01,00101010000122,w1l1s0,completed,completed,26,103,202,0.4775176720724902,gemini-decision-2,26,19486,12.625860896951053,none,0,0,0,0,0,0.0,0,0.0
+s1,sub-01,ses-001_run-01,00101010000578,w1l1s1,completed,timeout,26,102,195,0.36398636026823367,gemini-decision-2,26,19486,11.981231453028158,none,0,0,0,0,0,0.0,0,0.0
