@@ -66,7 +66,7 @@ source ~/.config/mario-skills/env
 ```bash
 uv run invoke run-smoke                                  # no key, no data, no cost
 uv run invoke fetch --mario-data-source /path/to/data    # MariHA's code, link to the data
-uv run invoke create-output-dataset --name pilot-02      # once per experiment: see "Recordings"
+uv run invoke create-output-dataset --name pilot-03      # once per experiment: see "Recordings"
 uv run invoke run --max-clips 5                          # a first look: calls both APIs
 uv run invoke run --subject sub-03                       # every clip of one subject
 uv run invoke run-costs --subject sub-03                 # what it cost so far
@@ -90,17 +90,19 @@ Every attempt of the agent is recorded as one `.bk2` file (the buttons, and the 
 the clip starts from), so that it can be replayed as a video (handbook decision 0020).
 The recordings of an **experiment** (every subject and both conditions, with one set of
 settings) live in a [datalad](https://www.datalad.org/) dataset of their own, with the
-decision logs and the saved frames. The dataset is registered here as a subdataset under
+decision logs. They are packed as MariHA and `mario.scenes` do, one uncompressed
+`gamelogs.tar` per session, so that a push sends a few files and not thousands. The dataset is registered here as a subdataset under
 `output_data/`: this repository records its commit and carries none of its files. The
 small tables stay in this repository.
 
 ```
-output_data/pilot-02/                 the dataset of the experiment
-  cond-s1/sub-01/ses-001/gamelogs/    recordings, and their replays
-  cond-s1/sub-01/ses-001/func/        events tables
-  cond-s1/sub-01/logs/                decision log, hint log, progress file, frames/
-  cond-s1s2/...                       the same, for the second baseline
-output_data/tables/pilot-02/sub-01/   the tables, tracked in git
+output_data/pilot-03/                      the dataset of the experiment
+  cond-s1/sub-01/ses-001/gamelogs.tar      recordings of the session (.bk2)
+  cond-s1/sub-01/ses-001/gamelogs/         the same, loose, and their replays: this machine only
+  cond-s1/sub-01/ses-001/func/             events tables
+  cond-s1/sub-01/logs/                     decision log, hint log, progress file
+  cond-s1s2/...                            the same, for the second baseline
+output_data/tables/pilot-03/sub-01/        the tables, tracked in git
 ```
 
 `experiment:` in `invoke.yaml` names the current experiment (`--experiment` overrides
@@ -108,12 +110,12 @@ it), `output_datasets:` declares the datasets, and `remotes:` says where they ar
 
 ```bash
 source ~/.config/mario-skills/env                       # where the datasets are pushed: see "Setup"
-uv run invoke create-output-dataset --name pilot-02      # the dataset, its registration here, its remote
+uv run invoke create-output-dataset --name pilot-03      # the dataset, its registration here, its remote
 uv run invoke run-s1 --max-clips 2                       # records, then saves the dataset
 uv run invoke run-replays                                # a video, a summary and the game variables per clip
 uv run invoke run-replay-check                           # does the game replay exactly?
-uv run invoke push-output-dataset --name pilot-02        # publishes the files to the remote
-uv run invoke get-output-dataset --name pilot-02 --content   # in a fresh clone
+uv run invoke push-output-dataset --name pilot-03        # publishes the files to the remote
+uv run invoke get-output-dataset --name pilot-03 --content   # in a fresh clone
 ```
 
 - **A run needs its dataset to exist**, and says so otherwise: it creates nothing.
@@ -122,9 +124,15 @@ uv run invoke get-output-dataset --name pilot-02 --content   # in a fresh clone
   here that records it and touches nothing else. Nothing is pushed: `push-output-dataset`
   is the only task that sends files anywhere. Commit on a branch (`git checkout main` in
   a clone made by the paper hub, which is on a detached HEAD).
+- **The loose `gamelogs/` folder is ignored by the dataset.** A run packs it before it
+  saves, and unpacks what is missing from it before it starts. An archive whose recordings
+  did not change is not rewritten. `pilot-02` was recorded before this: its recordings are
+  saved one by one, with its first two videos and the frames that runs used to save.
+- **Videos, summaries and game variables stay on the machine that made them.** On another
+  one, `run-replays` makes them again.
 - **A clip is skipped by a resumed run only when its recording is there too.**
-- **Resuming on another machine needs the content of the logs**: a saved log is a link into
-  the dataset's annex. `get-output-dataset --content` brings it, and the run says so.
+- **Resuming on another machine needs the content of the logs and the archives**: a saved
+  file is a link into the dataset's annex. `get-output-dataset --content` brings it, and the run says so.
 - **`run-replays` uses `generate_replays.py` of `mario.scenes`**, in an environment of
   its own that uv builds (`replays:` in `invoke.yaml`). The first call downloads it.
 - **The recordings embed restricted data** (the start state is cut from a human
@@ -194,13 +202,13 @@ uv run invoke run-costs --subject sub-01                   # any time, from anot
 | `fetch-mario-data` | Links the Mario data (`--source`). It is restricted and never downloaded. |
 | `run` | `run-scene-limits`, `run-blind`, `run-s1`, `run-confidence`, `run-s1s2`, `run-costs`, then records provenance. `--force`, `--max-clips`, `--subject`, `--experiment`. |
 | `run-scene-limits` | The longest attempt allowed in each scene, from the attempts the subject completed, for an experiment with `limit: scene`. Calls nothing. `--subject`, `--experiment`. |
-| `run-blind` | The controls: players that never look at the game, for an experiment with `blind_tries:`. Calls nothing. Records every attempt, without a video. `--smoke`, `--subject`, `--experiment`. |
+| `run-blind` | The controls: players that never look at the game, for an experiment with `blind_tries:`. Calls nothing. Records every attempt, without a video, and saves the dataset. `--smoke`, `--subject`, `--experiment`. |
 | `run-s1` | Baseline 1: System 1 alone. Records every clip in the dataset of the experiment, with its logs, and saves it. Resumes a stopped run. `--smoke`, `--max-clips`, `--subject`, `--experiment`. |
 | `run-confidence` | Confidence of System 1 alone against the outcome of clips, and its quantiles. `--smoke`, `--subject`, `--experiment`. |
 | `run-s1s2` | Baseline 2: System 1 with hints of System 2 on low confidence. Records and saves like `run-s1`. Resumes a stopped run. `--smoke`, `--max-clips`, `--subject`, `--experiment`. |
 | `run-costs` | Calls, tokens, dollars, hours, CPU and peak memory by condition and model, from the clip tables and the prices of `invoke.yaml`. Calls nothing; rewritten every time. `--smoke`, `--subject`, `--experiment`. |
-| `run-frame-probe` | Decisions of System 1 on saved frames at several downscale factors. Not part of `run`. `--smoke`, `--subject`, `--experiment`. |
-| `run-replays` | Replays the recordings of one subject with `generate_replays.py` of `mario.scenes`: a video, a summary and the game variables next to each `.bk2`; fills the events tables; saves the dataset. Not part of `run`. `--condition`, `--subject`, `--experiment`, `--jobs`. |
+| `run-frame-probe` | Decisions of System 1 at several downscale factors, on frames replayed from the recordings of `run-s1`. Not part of `run`. `--smoke`, `--subject`, `--experiment`. |
+| `run-replays` | Replays the recordings of one subject with `generate_replays.py` of `mario.scenes`: a video, a summary and the game variables next to each loose `.bk2`, kept on this machine; fills the events tables; saves the dataset. Not part of `run`. `--condition`, `--subject`, `--experiment`, `--jobs`. |
 | `run-replay-check` | Compares each replay with the clip table (frames, death, distance) in `<condition>_replay_check.csv`. Not part of `run`. `--condition`, `--subject`, `--experiment`. |
 | `create-output-dataset` | From airoh: creates the dataset of an experiment (`--name`), registers it here and creates its remotes. Safe to repeat; pushes nothing. |
 | `save-output-dataset` | From airoh: saves a dataset (`--name`, `-m`, `--path` for one folder of it) and records its commit here. The runs call it themselves. |
@@ -232,9 +240,8 @@ See `source_data/CONTENT.md` for the inputs and who can get them, and
 ## Status
 
 The loop, the tables and the smoke test run with stub models. System 1 has answered
-calls through Vertex AI (handbook run entry of 2026-12-23) and has played a first
-handful of real clips (run entry of 2026-12-28), before recordings existed. The
-recordings, their replays and the replay check have been tried on the real game with
-the stub of System 1 only. **System 2 has not been called**: the Claude client is
+calls through Vertex AI (handbook run entry of 2026-12-23) and has played the clips of
+one session of sub-01 in `pilot-02`, recorded one file per clip (run entries of
+2026-12-29). No run of System 1 has used the packed recordings yet. **System 2 has not been called**: the Claude client is
 written from the documentation and is untested. The runs are logged in the handbook,
 not here.

@@ -15,7 +15,6 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from PIL import Image
 
 from analysis import frames, prompts, trigger, usage
 
@@ -27,8 +26,6 @@ class Settings:
     system1_downscale: int         # integer factor applied before sending
     system2_n_frames: int
     system2_downscale: int
-    save_frames_every: int = 0     # save one frame every N decisions (0: none)
-    frames_dir: Path | None = None
 
 
 def play_clip(env, clip, system1, system2, confidence_trigger, settings):
@@ -65,7 +62,6 @@ def play_clip(env, clip, system1, system2, confidence_trigger, settings):
             row.update(triggered=True, confidence_before_hint=first["confidence"],
                        s1_latency_s=row["s1_latency_s"] + first["s1_latency_s"],
                        s1_input_tokens=row["s1_input_tokens"] + first["s1_input_tokens"])
-        _save_frame(settings, clip, step, frame)
         frame, reward, done, info = env.step(row["action"])
         recent.append(frame)
         row.update(reward=reward, x_pos=info["x_pos"])
@@ -88,15 +84,6 @@ def _decision_row(clip, condition, step, decision, called_with_hint):
     }
     row.update({f"p_{key}": float(value) for key, value in zip(prompts.ACTION_KEYS, p)})
     return row
-
-
-def _save_frame(settings, clip, step, frame):
-    if settings.save_frames_every and step % settings.save_frames_every == 0:
-        settings.frames_dir.mkdir(parents=True, exist_ok=True)
-        path = settings.frames_dir / f"{clip.clip_code}_{step:05d}.png"
-        # A clip cut short and played again: its first frames may be links into the annex.
-        path.unlink(missing_ok=True)
-        Image.fromarray(frame).save(path)
 
 
 def summarise_clip(clip, rows, hints, frames, settings, system1_name, system2_name, used,

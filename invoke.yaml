@@ -36,13 +36,13 @@ subject: sub-01
 n_runs: null
 
 # Recordings (handbook decision 0020). Every attempt of the agent is recorded as one
-# `.bk2`, in the dataset of an experiment: a datalad dataset of its own, registered
+# `.bk2`, packed by session in a `gamelogs.tar` as MariHA does, in the dataset of an experiment: a datalad dataset of its own, registered
 # here as a subdataset under output_data/ and pushed to the remotes it names. An
 # experiment holds every subject and both conditions (`cond-s1/`, `cond-s1s2/`) of one
 # set of settings; its label is a key-value pair. `experiment` is the default of
 # `--experiment`: it must be declared under `output_datasets`, and it names the folder
 # of the tables too, output_data/tables/<experiment>/.
-experiment: pilot-02
+experiment: pilot-03
 
 # Which clips an experiment plays, and for how long at most (handbook decision 0022).
 #   clips: `all`, or `first_per_scene` (one starting clip per scene, as MariHA scores).
@@ -165,12 +165,11 @@ trigger:
   # Decisions during which the trigger cannot fire again (15 is about one second).
   refractory: 15
 
-# One frame is saved every N decisions of the System 1 run, for the frame probe (0: none).
-save_frames_every: 30
-
-# The frame probe: downscale factors compared (the first is the reference), and
-# how many saved frames are sent at each.
+# The frame probe: downscale factors compared (the first is the reference), and the frames
+# sent at each: one decision in `every`, then `max_frames` of them spread evenly. They are
+# replayed from the recordings of the System 1 run.
 frame_probe:
+  every: 30
   downscales: [1, 2, 3, 4]
   max_frames: 40
 

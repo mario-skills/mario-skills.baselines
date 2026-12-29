@@ -1,7 +1,10 @@
 # Outputs of `--smoke` runs: made-up game and stub models, never a result.
 smoke/
 
-# Guard: no image is a tracked output here (saved frames live in the datasets).
+# Taken by a run while it saves its dataset, so that two runs do not save at once.
+.save.lock
+
+# Guard: no image is a tracked output here (no frame is saved).
 *.png
 
 # Tracked on purpose: the small tables under tables/ (one row per clip, the confidence

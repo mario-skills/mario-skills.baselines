@@ -3,12 +3,11 @@ the check of the replays. On the made-up game, with recordings that are empty fi
 
 import json
 
-import numpy as np
 import pandas as pd
 import pytest
 
 from analysis.env import ToyClips, recording_name
-from analysis.loop import Settings, _save_frame, play
+from analysis.loop import Settings, play
 from analysis.recordings import check_replays, events_name, summary_of, write_events
 from analysis.system1 import StubSystem1
 
@@ -98,17 +97,6 @@ def test_a_log_whose_content_is_elsewhere_stops_the_run(tmp_path):
     with pytest.raises(FileNotFoundError, match="get-output-dataset"):
         play_recorded(tmp_path, n_clips=3)
     assert (tmp_path / "s1_decisions.csv").is_file()  # the other logs are not dropped
-
-
-def test_a_frame_saved_in_the_annex_is_replaced(tmp_path):
-    clip = ToyClips(n_clips=1).clips()[0]
-    settings = Settings("s1", 2, 1, 2, 1, save_frames_every=1, frames_dir=tmp_path)
-    frame = np.zeros((4, 4, 3), dtype=np.uint8)
-    _save_frame(settings, clip, 0, frame)
-    (path,) = tmp_path.glob("*.png")
-    annex(tmp_path, path)
-    _save_frame(settings, clip, 0, frame)
-    assert path.is_file() and not path.is_symlink()
 
 
 def test_the_clip_table_counts_frames(tmp_path):

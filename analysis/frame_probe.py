@@ -1,29 +1,85 @@
 """How much do the decisions of System 1 move when the frame is downscaled?
 
-Sends saved frames, one at a time, at several downscale factors, and compares the
-probabilities with those at the first factor of the list (the reference).
+Sends frames of the clips it played, one at a time, at several downscale factors, and
+compares the probabilities with those at the first factor of the list (the reference).
+A run saves no frame: they come from a replay of the recordings.
 """
 
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from PIL import Image
 
 from analysis import frames, prompts
+from analysis.env import FRAME_SKIP, recording_name
 
 
-def probe(system1, frames_dir, factors, max_frames, output_path):
-    paths = sorted(Path(frames_dir).glob("*.png"))
-    if not paths:
-        raise FileNotFoundError(
-            f"no saved frame in {frames_dir}. Run `invoke run-s1` first: it saves frames "
-            "when `save_frames_every` is above 0 in invoke.yaml.")
-    picked = [paths[i] for i in np.linspace(0, len(paths) - 1, min(max_frames, len(paths)),
-                                            dtype=int)]
+def pick(decisions, every, max_frames):
+    """The (clip, step) of the frames sent: one decision in `every`, then spread evenly."""
+    kept = decisions[decisions["step"] % every == 0].sort_values(["clip_code", "step"])
+    chosen = np.linspace(0, len(kept) - 1, min(max_frames, len(kept)), dtype=int)
+    return [(row.clip_code, row.step) for row in kept.iloc[chosen].itertuples()]
+
+
+def recorded_frames(condition_dir, decisions, stimuli):
+    """A function: the frames of a clip, one per decision, replayed from its `.bk2`.
+
+    `stimuli` is the folder of the ROM integration. The emulator is opened once: there can
+    be one per process.
+    """
+    import stable_retro as retro
+
+    retro.data.Integrations.add_custom_path(str(Path(stimuli).resolve()))
+    clips = decisions.drop_duplicates("clip_code").set_index("clip_code")
+    emulator = retro.make("SuperMarioBros-Nes", state=retro.State.NONE, render_mode=None,
+                          inttype=retro.data.Integrations.CUSTOM_ONLY)
+
+    def replay(clip_code):
+        clip = clips.loc[clip_code]
+        movie = retro.Movie(str(Path(condition_dir) / recording_name(
+            clip["subject"], clip["run_id"], clip["scene_id"], clip_code)))
+        emulator.initial_state = movie.get_state()
+        yield emulator.reset()[0]
+        movie.step()  # the recording opens with a frame of its own, written by the reset
+        played = 0
+        while movie.step():
+            frame = emulator.step([movie.get_key(button, 0)
+                                   for button in range(emulator.num_buttons)])[0]
+            played += 1
+            if played % FRAME_SKIP == 0:
+                yield frame
+
+    return replay
+
+
+def toy_frames(env, decisions):
+    """The same function for the made-up game, which has no recording: it is played again."""
+    clips = {clip.clip_code: clip for clip in env.clips()}
+
+    def replay(clip_code):
+        yield env.reset(clips[clip_code])
+        for action in decisions.loc[decisions["clip_code"] == clip_code, "action"]:
+            yield env.step(action)[0]
+
+    return replay
+
+
+def frames_at(picked, replay):
+    """The frame seen at each (clip, step), named `<clip>_<step>`."""
+    found = {}
+    for clip_code in dict.fromkeys(code for code, _ in picked):
+        steps = {step for code, step in picked if code == clip_code}
+        for step, frame in enumerate(replay(clip_code)):
+            if step in steps:
+                found[clip_code, step] = frame.copy()
+            if step == max(steps):
+                break
+    return [(f"{code}_{step:05d}", found[code, step]) for code, step in picked]
+
+
+def probe(system1, named_frames, factors, output_path):
     rows = []
-    for path in picked:
-        frame = np.asarray(Image.open(path).convert("RGB"))
+    for name, frame in named_frames:
         reference = None
         for factor in factors:
             decision = system1.decide(frames.encode([frame], factor))
@@ -31,7 +87,7 @@ def probe(system1, frames_dir, factors, max_frames, output_path):
             if reference is None:
                 reference = p
             rows.append({
-                "frame": path.stem, "downscale": factor,
+                "frame": name, "downscale": factor,
                 "height": frame.shape[0] // factor, "width": frame.shape[1] // factor,
                 "action": prompts.ACTIONS[int(np.argmax(p))], "confidence": float(p.max()),
                 "same_action_as_reference": bool(np.argmax(p) == np.argmax(reference)),

@@ -8,11 +8,15 @@ like `mario.scenes`: `condition_dir` below, which the paths in the tables start 
 - `check_replays`: the replays of the recordings (made by mario.scenes'
   `generate_replays.py`) against the clip table. It says whether the game replays
   exactly.
+- `pack_gamelogs` and `unpack_gamelogs`: the recordings of a session in one
+  `gamelogs.tar`, as MariHA and mario.scenes store them.
 
 Nothing is played here.
 """
 
 import json
+import os
+import tarfile
 from pathlib import Path
 
 import pandas as pd
@@ -31,6 +35,61 @@ def events_name(subject, run_id):
     session, run = run_id.split("_")
     name = f"{subject}_{session}_task-mario_{run}_desc-scenes_events.tsv"
     return Path(subject) / session / "func" / name
+
+
+def _sessions(subject_dir):
+    """Each session folder of a subject, with its archive (which may not exist)."""
+    return [(folder, folder / "gamelogs.tar") for folder in sorted(Path(subject_dir).glob("ses-*"))]
+
+
+def _members(archive):
+    """The recordings held by an archive, by file name."""
+    with tarfile.open(archive) as tar:
+        return {Path(member.name).name: tar.extractfile(member).read()
+                for member in tar if member.isfile() and member.name.endswith(".bk2")}
+
+
+def pack_gamelogs(subject_dir):
+    """Pack the recordings of each session in its `gamelogs.tar`: the `.bk2` files only.
+
+    After `_pack_gamelogs` of MariHA's scripts/generate_model_bk2.py, copied because
+    importing that script loads MariHA's TensorFlow agents: an uncompressed tar, written
+    beside the archive and moved into place. An archive that already holds the same
+    recordings is left alone, so that git-annex does not store it twice; a recording
+    that is only in the archive is unpacked first, so that none is ever dropped.
+    """
+    unpack_gamelogs(subject_dir)
+    for folder, archive in _sessions(subject_dir):
+        loose = {path.name: path.read_bytes() for path in (folder / "gamelogs").glob("*.bk2")}
+        if not loose or (archive.is_file() and _members(archive) == loose):
+            continue
+        partial = archive.with_name(f"{archive.name}.tmp.{os.getpid()}")
+        try:
+            # dereference: a recording saved one by one is a link into the annex.
+            with tarfile.open(partial, "w", dereference=True) as tar:
+                tar.add(folder / "gamelogs", arcname="gamelogs", filter=lambda member: (
+                    member if member.isdir() or member.name.endswith(".bk2") else None))
+            os.replace(partial, archive)  # replaces a link into the annex, never its file
+        finally:
+            partial.unlink(missing_ok=True)
+
+
+def unpack_gamelogs(subject_dir):
+    """Extract the recordings that are in `gamelogs.tar` and not in `gamelogs/`."""
+    for folder, archive in _sessions(subject_dir):
+        if archive.is_symlink() and not archive.exists():
+            raise FileNotFoundError(
+                f"the content of {archive} is not on this machine: run "
+                "`invoke get-output-dataset --name <experiment> --content`.")
+        if not archive.is_file():
+            continue
+        (folder / "gamelogs").mkdir(exist_ok=True)
+        for name, content in _members(archive).items():
+            target = folder / "gamelogs" / name
+            if not (target.is_symlink() or target.exists()):
+                partial = target.with_name(f"{name}.tmp.{os.getpid()}")
+                partial.write_bytes(content)
+                partial.replace(target)  # a file cut short never passes for a recording
 
 
 def summary_of(recording):

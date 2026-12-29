@@ -67,7 +67,7 @@ def existing_condition_root(c, condition, experiment=None):
 
 
 def logs_root(c, condition, smoke=False, subject=None, experiment=None):
-    """Logs and saved frames of a condition: in the dataset, next to the recordings."""
+    """Logs of a condition: in the dataset, next to the recordings."""
     if smoke:
         return tables_root(c, smoke=True) / "logs"
     return condition_root(c, condition, experiment) / subject_of(c, subject) / "logs"
@@ -109,29 +109,47 @@ def scenes_root(c):
     return Path(c.config.get("files")["mario_data"]["output_file"]) / "mario.scenes"
 
 
-def save_recordings(c, condition, experiment, subject, message):
-    """Write the events tables of the clips played so far, then save the dataset.
+def save_folders(c, experiment, folders, message):
+    """Pack the recordings of these subject folders, then save the folders in the dataset.
 
-    Only the subject's folder of this condition is saved: another subject may be
-    running in the same dataset. The save is one commit in the dataset and one in this
-    repository, which records the dataset's new commit and touches nothing else.
-    Nothing is pushed.
+    Nothing else is saved: another subject may be running in the same dataset. The save
+    is one commit in the dataset and one in this repository, which records the dataset's
+    new commit and touches nothing else. Two runs that end together take turns: the
+    lock covers both commits. Nothing is pushed.
     """
+    import fcntl
+
     from airoh.datalad import _output_dataset_entry, save_output_dataset_at
 
+    from analysis.recordings import pack_gamelogs
+
+    entry = _output_dataset_entry(c.config, experiment_of(c, experiment))
+    dataset = Path(entry["path"])
+    for folder in folders:
+        pack_gamelogs(folder)
+    with (Path(c.config.get("output_data_dir")) / ".save.lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        ignored = dataset / ".gitignore"
+        if not ignored.exists():
+            ignored.write_text("# Packed in gamelogs.tar, one per session.\ngamelogs/\n")
+        head = save_output_dataset_at(
+            Path.cwd(), entry, message,
+            paths=[".gitignore", *(folder.relative_to(dataset) for folder in folders)])
+    print(f"💾 {entry['name']} saved at {head[:7]}")
+
+
+def save_recordings(c, condition, experiment, subject, message):
+    """Write the events tables of the clips played so far, then save the subject's folder."""
     from analysis.recordings import write_events
 
-    name, folder = experiment_of(c, experiment), existing_condition_root(c, condition, experiment)
+    folder = existing_condition_root(c, condition, experiment)
     subject = subject_of(c, subject)
     clips = clips_played(c, condition, subject, experiment)
     if clips is not None:
         for path in write_events(clips, scenes_root(c), folder):
             print(f"✅ {path}")
-    if not (folder / subject).is_dir():
-        return  # stopped before anything was written
-    head = save_output_dataset_at(Path.cwd(), _output_dataset_entry(c.config, name), message,
-                                  paths=[f"{folder.name}/{subject}"])
-    print(f"💾 {name} saved at {head[:7]}")
+    if (folder / subject).is_dir():  # not when stopped before anything was written
+        save_folders(c, experiment, [folder / subject], message)
 
 
 def rules_of(c, experiment=None):
@@ -217,6 +235,7 @@ def play_condition(c, condition, smoke, max_clips, subject=None, confidence_trig
     the same clips, and the run goes on from the clips already played.
     """
     from analysis.loop import Settings, is_fresh, play
+    from analysis.recordings import unpack_gamelogs
 
     clips_path = tables_root(c, smoke, subject, experiment) / f"{condition}_clips.csv"
     if clips_path.is_file():
@@ -226,6 +245,8 @@ def play_condition(c, condition, smoke, max_clips, subject=None, confidence_trig
             print(f"🫧 Skipping {condition} ({clips_path} holds every clip asked for)")
             return
     record_dir = None if smoke else existing_condition_root(c, condition, experiment)
+    if record_dir is not None:
+        unpack_gamelogs(record_dir / subject_of(c, subject))  # saved from another machine
     logs = logs_root(c, condition, smoke, subject, experiment)
     s1, s2 = c.config.get("system1"), c.config.get("system2")
     system1, system2 = make_systems(c, smoke, with_system2=condition == "s1s2")
@@ -233,9 +254,6 @@ def play_condition(c, condition, smoke, max_clips, subject=None, confidence_trig
         condition=condition,
         system1_n_frames=s1["n_frames"], system1_downscale=s1["downscale"],
         system2_n_frames=s2["n_frames"], system2_downscale=s2["downscale"],
-        # Frames are saved by the System 1 run only: the frame probe reads them.
-        save_frames_every=c.config.get("save_frames_every") if condition == "s1" else 0,
-        frames_dir=logs / "frames",
     )
     print(f"🎮 Playing {condition} with {system1.name}"
           + (f" and {system2.name}" if system2 is not None else ""))
@@ -284,14 +302,12 @@ def remove_tables(c, tables, subject=None, experiment=None):
 
 def remove_condition(c, condition, subject=None, experiment=None):
     """Remove a subject's folder from the dataset (recordings, events tables, replays,
-    logs, frames), and the logs of the smoke test. The dataset keeps what was saved in
+    logs), and the logs of the smoke test. The dataset keeps what was saved in
     its history; a dataset that is not installed here is left alone."""
     remove(condition_root(c, condition, experiment) / subject_of(c, subject))
     smoke_logs = logs_root(c, condition, smoke=True)
     for kind in ("decisions", "hints", "clips_progress"):
         remove(smoke_logs / f"{condition}_{kind}.csv")
-    if condition == "s1":  # the only condition that saves frames
-        remove(smoke_logs / "frames")
 
 
 SMOKE_HELP = "Made-up game and stub models, written to output_data/smoke/."
@@ -414,10 +430,9 @@ def run_blind(c, smoke=False, subject=None, experiment=None):
     blindhuman0` makes those of one try. Skipped when the tables and the folders exist.
     """
     import numpy as np
-    from airoh.datalad import _output_dataset_entry, save_output_dataset_at
 
     from analysis.blind import conditions, habits_table, human_sequences, play_blind
-    from analysis.recordings import write_events
+    from analysis.recordings import unpack_gamelogs, write_events
 
     settings = c.config.get("blind")
     tries = 2 if smoke else blind_tries(c, experiment)
@@ -433,6 +448,8 @@ def run_blind(c, smoke=False, subject=None, experiment=None):
     if clips_path.is_file() and habits_path.is_file() and recorded:
         print(f"🫧 Skipping blind players ({clips_path} exists)")
         return
+    for folder in (folders or {}).values():
+        unpack_gamelogs(folder / subject_of(c, subject))  # stops here when it cannot be read
     sequences = [np.arange(9)] if smoke else human_sequences(
         scenes_root(c), subject_of(c, subject), settings["habits_sessions"])
     habits = habits_table(sequences)
@@ -446,11 +463,9 @@ def run_blind(c, smoke=False, subject=None, experiment=None):
     if not smoke:
         for name, folder in zip(conditions(tries).values(), folders.values()):
             write_events(clips_played(c, name, subject, experiment), scenes_root(c), folder)
-        head = save_output_dataset_at(
-            Path.cwd(), _output_dataset_entry(c.config, experiment_of(c, experiment)),
-            f"Clips of {subject_of(c, subject)} played by the blind players",
-            paths=[f"{folder.name}/{subject_of(c, subject)}" for folder in folders.values()])
-        print(f"💾 {experiment_of(c, experiment)} saved at {head[:7]}")
+        save_folders(c, experiment,
+                     [folder / subject_of(c, subject) for folder in folders.values()],
+                     f"Clips of {subject_of(c, subject)} played by the blind players")
     print(f"✅ {clips_path}")
 
 
@@ -461,7 +476,8 @@ def run_s1(c, smoke=False, max_clips=None, subject=None, experiment=None):
     Baseline 1: System 1 alone plays the clips, one decision every 4 frames.
 
     Writes s1_clips.csv and, in the dataset of the experiment, one recording (.bk2) per
-    clip, the decision log and sampled frames. The dataset is saved at the end.
+    clip and the decision log. The recordings are packed by session (gamelogs.tar) and the
+    dataset is saved at the end.
     Saved clip by clip: the same command resumes a run that was stopped.
     Skipped when s1_clips.csv holds every clip asked for; a stale one is removed.
     """
@@ -541,21 +557,34 @@ def run_costs(c, smoke=False, subject=None, experiment=None):
 @task(help={"smoke": SMOKE_HELP, "subject": SUBJECT_HELP, "experiment": EXPERIMENT_HELP})
 def run_frame_probe(c, smoke=False, subject=None, experiment=None):
     """
-    Send frames saved by run-s1 to System 1 at several downscale factors.
+    Send frames of the clips of run-s1 to System 1 at several downscale factors.
 
-    Not part of `run`: it is a probe made before the pilot, and it costs calls.
+    The frames come from a replay of the recordings. Not part of `run`: it is a probe made
+    before the pilot, and it costs calls.
     """
-    from analysis.frame_probe import probe
+    import pandas as pd
+
+    from analysis.frame_probe import frames_at, pick, probe, recorded_frames, toy_frames
+    from analysis.recordings import unpack_gamelogs
 
     output = tables_root(c, smoke, subject, experiment) / FRAME_PROBE_TABLES[0]
     if output.is_file():
         print(f"🫧 Skipping frame probe ({output} exists)")
         return
-    system1, _ = make_systems(c, smoke, with_system2=False)
+    decisions = pd.read_csv(
+        log_file(logs_root(c, "s1", smoke, subject, experiment) / "s1_decisions.csv",
+                 experiment_of(c, experiment), "run-s1"), dtype={"clip_code": str})
+    if smoke:
+        replay = toy_frames(make_env(c, smoke, None), decisions)
+    else:
+        folder = existing_condition_root(c, "s1", experiment)
+        unpack_gamelogs(folder / subject_of(c, subject))
+        replay = recorded_frames(
+            folder, decisions, Path(c.config.get("files")["mario_data"]["output_file"]) / "mario")
     settings = c.config.get("frame_probe")
-    frames = logs_root(c, "s1", smoke, subject, experiment) / "frames"
-    probe(system1, frames, settings["downscales"], settings["max_frames"],
-          output)
+    frames = frames_at(pick(decisions, settings["every"], settings["max_frames"]), replay)
+    system1, _ = make_systems(c, smoke, with_system2=False)
+    probe(system1, frames, settings["downscales"], output)
     print(f"✅ {output}")
 
 
@@ -565,12 +594,15 @@ def run_replays(c, condition="s1", subject=None, experiment=None, jobs=None):
     """
     Replay the recordings of one subject: a video, a summary and the game variables
     of every frame, written next to each .bk2 by mario.scenes' generate_replays.py.
+    They stay on this machine: the dataset holds the packed recordings only.
 
     Not part of `run`. The script runs in an environment of its own, which uv builds
     from `replays:` in invoke.yaml (the first call downloads it). A clip whose three
     files exist is skipped. The events tables are then filled from the summaries, and
     the dataset is saved.
     """
+    from analysis.recordings import unpack_gamelogs
+
     settings = c.config.get("replays")
     folder = existing_condition_root(c, condition, experiment) / subject_of(c, subject)
     if not folder.is_dir():
@@ -578,6 +610,7 @@ def run_replays(c, condition="s1", subject=None, experiment=None, jobs=None):
     code = scenes_root(c) / "code" / "generate_replays"
     if not (code / "generate_replays.py").is_file():
         raise FileNotFoundError(f"{code} is missing: run `invoke fetch` first.")
+    unpack_gamelogs(folder)
     stimuli = Path(c.config.get("files")["mario_data"]["output_file"]) / "mario"
     # The subject's folder, never the dataset's root: the annex under .git/ holds .bk2 files too.
     packages = " ".join(f"--with '{package}'" for package in settings["packages"])
@@ -707,8 +740,8 @@ CLEAN_HELP = {"subject": SUBJECT_HELP.replace("are played", "are removed"),
 def clean_s1(c, subject=None, experiment=None):
     """
     Remove the outputs of run-s1: its clip table, and the subject's folder of `cond-s1/`
-    in the dataset of the experiment (recordings, events tables, replays, logs, saved
-    frames). What the dataset saved stays in its history.
+    in the dataset of the experiment (recordings, events tables, replays, logs). What
+    the dataset saved stays in its history.
     """
     remove_tables(c, S1_TABLES, subject, experiment)
     remove_condition(c, "s1", subject, experiment)

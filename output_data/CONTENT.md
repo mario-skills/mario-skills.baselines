@@ -42,8 +42,8 @@ these tables from a clone it never runs.
   empty when there are none; replays are not counted), and `finished` (false while the
   condition is still running: the row then counts the clips played so far). Written by `run-costs`, and
   rewritten at every call.
-- `frame_probe.csv` — decisions of System 1 on saved frames at several downscale
-  factors, compared with the first factor. Written by `run-frame-probe`.
+- `frame_probe.csv` — decisions of System 1, at several downscale factors, on frames replayed
+  from the recordings of `run-s1`, compared with the first factor. Written by `run-frame-probe`.
 - `s1_replay_check.csv`, `s1s2_replay_check.csv` — one row per clip: the clip table
   against the replay of the clip's recording. `replayed` (a replay exists),
   `frames_agree` (the replay has as many frames as were played), `died_agrees` (a life
@@ -65,22 +65,25 @@ these tables from a clone it never runs.
 
 ## `<experiment>/`: the dataset of an experiment
 
-`pilot-02/` is a datalad dataset, registered here as a subdataset. This repository
+Each experiment (`pilot-02/`, `pilot-03/`) is a datalad dataset, registered here as a subdataset. This repository
 records its commit and carries none of its files; they are pushed to the remotes named
 under `output_datasets:` in `invoke.yaml`, and restored in a fresh clone with
-`invoke get-output-dataset --name pilot-02` (the address of the remote is read from the
+`invoke get-output-dataset --name pilot-03` (the address of the remote is read from the
 environment variable `MARIO_SKILLS_STORE`). An experiment is one set of settings, for
 every subject and both conditions. Each condition has its folder, `cond-s1/` and
 `cond-s1s2/`, a tree with the names of `mario.scenes` and a `run` entity in the names of
 the clips:
 
-- `<subject>/<session>/gamelogs/<subject>_<session>_task-mario_run-NN_level-L_scene-S_clip-<code>.bk2`
-  — one recording per attempt of the agent: the buttons, and the state of the game
-  at the start of the human clip. Written by `run-s1` and `run-s1s2`. **It embeds
+- `<subject>/<session>/gamelogs.tar` — the recordings of the session, in an uncompressed
+  archive like those of MariHA and `mario.scenes`. Its members are
+  `gamelogs/<subject>_<session>_task-mario_run-NN_level-L_scene-S_clip-<code>.bk2`: one recording per attempt of the agent: the buttons, and the state of the game
+  at the start of the human clip. Written by `run-s1`, `run-s1s2` and `run-blind`. **It embeds
   restricted data** (the start state is cut from a human recording): the datasets
   are shared like the Mario data, never made public.
-- `..._recording.mp4`, `..._summary.json`, `..._variables.json`, next to each
-  recording — the video of the attempt, its summary (frames, score, lives lost,
+- `<subject>/<session>/gamelogs/` — the same recordings, loose: on this machine only,
+  ignored by the dataset. The tasks unpack the archive there when a recording is missing.
+- `..._recording.mp4`, `..._summary.json`, `..._variables.json`, next to each loose
+  recording, so on this machine only — the video of the attempt, its summary (frames, score, lives lost,
   distance) and the game variables of every frame. Written by `run-replays`.
 - `<subject>/<session>/func/<subject>_<session>_task-mario_run-NN_desc-scenes_events.tsv`
   — the rows of the human table of `mario.scenes` for the clips the agent played.
@@ -88,12 +91,15 @@ the clips:
   agent starts where the human did); `stim_file`, `outcome`, `duration` and
   `frame_stop` are the agent's; `human_outcome` is added; the gameplay columns
   (`ScoreGained` to `X_Traveled`) come from the replay and are `n/a` before
-  `run-replays`. Written by `run-s1` and `run-s1s2`, and again by `run-replays`.
+  `run-replays`. Written by `run-s1`, `run-s1s2` and `run-blind`, and again by `run-replays`.
 - `<subject>/logs/` — one row per decision (`s1_decisions.csv`, `s1s2_decisions.csv`),
   one row per hint (`s1_hints.csv`, `s1s2_hints.csv`, with the text of each hint), one
   row per clip played so far (`s1_clips_progress.csv`, `s1s2_clips_progress.csv`: what a
-  stopped run resumes from), and `frames/`, the frames saved for the frame probe (by
-  `run-s1` only).
+  stopped run resumes from). The blind players leave no log.
+
+`pilot-02/` was recorded before the recordings were packed. Its `.bk2` files, and the
+replays of two of them, are saved one by one in `gamelogs/`, and `logs/frames/` holds the
+frames that a run used to save. A task run on it now would add an archive beside them.
 
 ## The rest
 
