@@ -13,7 +13,8 @@ provenance_hash_max_bytes: 104857600
 #
 # `mariha` is MariHA, the benchmark: cloned at `commit` by `invoke fetch-mariha`, or a
 # link to an existing checkout (`--source`). The commit is the pin of the paper hub
-# (mario-skills.paper, invoke.yaml).
+# (mario-skills.paper, invoke.yaml), on MariHA's branch `dev_mario_skills`, which
+# computes the limits by scene.
 #
 # `mario_data` is a folder holding `mario/` (the ROM integration, from the private
 # mario.stimuli) and `mario.scenes/`. It is never downloaded: link an existing copy
@@ -22,7 +23,7 @@ files:
   mariha:
     output_file: source_data/mariha
     url: https://github.com/courtois-neuromod/MariHA.git
-    commit: af6065b85d1a88ef5639fe3e8e33283b43e58f6e
+    commit: 9ac6a1dbaacf11000359bafedae991e8fdce3e64
   mario_data:
     output_file: source_data/mario_data
     # source: /path/to/mariha/data

@@ -5,7 +5,8 @@ After `invoke fetch`, this folder holds:
 - `mariha/` — a checkout of [MariHA](https://github.com/courtois-neuromod/MariHA), the
   benchmark, at the commit given under `files:` in `invoke.yaml`. Cloned by
   `invoke fetch-mariha`, or a symlink to an existing checkout (`--source`). Only its
-  environment and curriculum code is imported; its agents are not used.
+  environment, its curriculum and its limits by scene (module `mariha.eval.limits`) are
+  imported; its agents are not used.
 - `mario_data/` — a symlink to a folder that holds `mario/` (the ROM integration of
   Super Mario Bros, from `mario.stimuli`) and `mario.scenes/` (the scene clips of the
   CNeuroMod `mario` dataset, with their start states). Linked by

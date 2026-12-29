@@ -14,6 +14,7 @@ played. Frames are (H, W, 3) uint8. `recording(clip)` is the file that holds the
 recording of a clip once it is played, or None for an environment that records nothing.
 """
 
+import dataclasses
 import os
 import shutil
 import sys
@@ -24,9 +25,18 @@ from pathlib import Path
 import numpy as np
 
 from analysis.prompts import ACTIONS
-from analysis.scoring import select, with_limits
+from analysis.scoring import select
 
 FRAME_SKIP = 4  # MariHA's: one decision is held for 4 frames
+
+
+def use_mariha(mariha_dir, data_root):
+    """Make the MariHA checkout importable. Call it before any `import mariha`."""
+    # MariHA reads its data root from the environment when it is imported.
+    os.environ["MARIHA_DATA_ROOT"] = str(Path(data_root).resolve())
+    mariha_dir = str(Path(mariha_dir).resolve())
+    if mariha_dir not in sys.path:
+        sys.path.insert(0, mariha_dir)
 
 
 @dataclass
@@ -44,6 +54,19 @@ class Clip:
     def __post_init__(self):
         if self.human_frames is None:  # MariHA's rule: the limit is the human's time
             self.human_frames = self.max_frames
+
+
+def limited(clips, limits):
+    """The same clips, each with the limit of its scene. `human_frames` is not touched."""
+    from mariha.eval.limits import with_limits
+
+    try:
+        specs = with_limits([clip.spec for clip in clips], limits)
+    except KeyError as error:
+        raise KeyError(f"{error.args[0]}: run `invoke clean-scene-limits`, then "
+                       "`invoke run-scene-limits`.") from error
+    return [dataclasses.replace(clip, max_frames=spec.max_steps, spec=spec)
+            for clip, spec in zip(clips, specs)]
 
 
 def recording_name(subject, run_id, scene_id, clip_code):
@@ -143,9 +166,7 @@ class MarioClips:
                 raise FileNotFoundError(
                     f"{path} is missing ({what}). Run `invoke fetch` first: "
                     "see source_data/CONTENT.md.")
-        # MariHA reads its data root from the environment when it is imported.
-        os.environ["MARIHA_DATA_ROOT"] = str(data_root)
-        sys.path.insert(0, str(mariha_dir))
+        use_mariha(mariha_dir, data_root)
         from mariha.curriculum.loader import load_curriculum
         from mariha.env.scenario_gen import load_metadata
         from mariha.env.wrappers.action import ACTION_NAMES
@@ -164,7 +185,7 @@ class MarioClips:
             for spec in specs
         ]
         clips = select(clips, clip_rule)[:max_clips]
-        self._clips = clips if limits is None else with_limits(clips, limits)
+        self._clips = clips if limits is None else limited(clips, limits)
         self._scene_id, self._scene_env, self._env = None, None, None
         self._record_dir = Path(record_dir).resolve() if record_dir else None
         # The emulator writes its movie here; a finished one is moved to the dataset.

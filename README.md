@@ -143,6 +143,10 @@ Each experiment names its rules under `experiments:` in `invoke.yaml` (handbook 
   of the attempts that the same participant completed. `run-scene-limits` writes these
   limits. An experiment is about one participant: nothing is pooled across subjects.
 
+The limits are computed and applied by MariHA (`source_data/mariha/mariha/eval/limits.py`), on its branch
+`dev_mario_skills`. A checkout fetched before that has no such file: `invoke clean-mariha`,
+then `invoke fetch-mariha`.
+
 `pilot-03` has two controls that never look at the game (`run-blind`: no model, no cost,
 five tries per clip): `human_habits` presses what the participant pressed, for as long, and
 `random_right` presses random buttons that lean right. Many scenes can be cleared by luck: a

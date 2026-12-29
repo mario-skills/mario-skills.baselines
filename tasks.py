@@ -375,9 +375,10 @@ def run_scene_limits(c, subject=None, experiment=None):
     The longest attempt allowed in each scene, from the attempts the subject completed.
 
     Writes scene_limits.csv, for an experiment whose `limit:` is `scene`. Skipped when it
-    exists. Calls nothing.
+    exists. The rule is MariHA's (`mariha/eval/limits.py`). Calls nothing.
     """
-    from analysis.scoring import FRAMES_PER_SECOND, human_attempts, scene_limits
+    from analysis.env import use_mariha
+    from analysis.scoring import FRAMES_PER_SECOND
 
     rules = rules_of(c, experiment)
     output = tables_root(c, subject=subject, experiment=experiment) / LIMITS_TABLES[0]
@@ -387,6 +388,10 @@ def run_scene_limits(c, subject=None, experiment=None):
     if output.is_file():
         print(f"🫧 Skipping scene limits ({output} exists)")
         return
+    files = c.config.get("files")
+    use_mariha(files["mariha"]["output_file"], files["mario_data"]["output_file"])
+    from mariha.eval.limits import human_attempts, scene_limits
+
     table = scene_limits(human_attempts(scenes_root(c), subject_of(c, subject)),
                          rules["limit_quantile"], rules["limit_multiplier"])
     output.parent.mkdir(parents=True, exist_ok=True)
