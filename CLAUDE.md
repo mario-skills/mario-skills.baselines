@@ -25,6 +25,8 @@ uv sync
 
 Credentials come from the environment: `GEMINI_API_KEY` for System 1 (or `gcloud auth application-default login` and `GOOGLE_CLOUD_PROJECT` with `system1: backend: vertex`); `ant auth login` or `ANTHROPIC_API_KEY` for System 2. Never write a key into a file.
 
+**Private settings live outside the repository.** `MARIO_SKILLS_STORE` (the parent folder of the datasets on their remote) and `GOOGLE_CLOUD_PROJECT` are exported by `~/.config/mario-skills/env`, a file the author writes and loads with `source` before starting work (README.md, "Your private settings, in one file"). Never write either value in a file of a repository, a commit or an issue, and do not print them. When one is missing, say which, and ask the author to load the file and restart the session: an `export` made in another terminal does not reach a session already running.
+
 ## Common Commands
 
 ```bash

@@ -30,6 +30,37 @@ Credentials are read from the environment, never from a file of this repository:
 - System 2: `ant auth login`, or `ANTHROPIC_API_KEY`
   ([ant CLI](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart)).
 
+### Your private settings, in one file
+
+Two values are yours and must not be published: where the datasets are pushed, and the
+Google Cloud project. Keep them in a file outside every repository, so that no `git add`
+can publish it and no cleaning task can delete it:
+
+```bash
+mkdir -p ~/.config/mario-skills
+touch ~/.config/mario-skills/env
+chmod 600 ~/.config/mario-skills/env      # only you can read it
+```
+
+Open it in an editor and write these two lines:
+
+```bash
+export MARIO_SKILLS_STORE=ssh://<host>/<absolute path to a folder>
+export GOOGLE_CLOUD_PROJECT=<your Google Cloud project>
+```
+
+Load it in each terminal you work in, before the tasks (and before `claude`, which sees
+only the variables set when it starts):
+
+```bash
+source ~/.config/mario-skills/env
+```
+
+- `MARIO_SKILLS_STORE` is the *parent* folder: the name of the dataset is added to it
+  (`<folder>/pilot-02`). `create-output-dataset` creates the folders that are missing.
+  The host needs `git-annex`, and must be a place where the Mario data may live.
+- No API key goes in this file.
+
 ## Use
 
 ```bash
@@ -75,7 +106,7 @@ output_data/tables/pilot-02/sub-01/   the tables, tracked in git
 it), `output_datasets:` declares the datasets, and `remotes:` says where they are pushed.
 
 ```bash
-export MARIO_SKILLS_STORE=ssh://<host>/<folder>          # where the datasets are pushed; never written in a file
+source ~/.config/mario-skills/env                       # where the datasets are pushed: see "Setup"
 uv run invoke create-output-dataset --name pilot-02      # the dataset, its registration here, its remote
 uv run invoke run-s1 --max-clips 2                       # records, then saves the dataset
 uv run invoke run-replays                                # a video, a summary and the game variables per clip
@@ -108,7 +139,7 @@ elm or ginkgo, one process per subject).
 
 ```bash
 tmux new -s sub-01
-export GOOGLE_CLOUD_PROJECT=<your Google Cloud project>   # never written in a file
+source ~/.config/mario-skills/env                         # in each tmux session: see "Setup"
 uv run invoke run-s1 --subject sub-01 2>&1 | tee -a run-s1_sub-01.log
 # Ctrl-b d detaches; `tmux attach -t sub-01` comes back. A second session does sub-03.
 uv run invoke run-costs --subject sub-01                   # any time, from another shell
