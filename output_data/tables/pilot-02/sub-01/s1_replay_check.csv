@@ -1,3 +1,0 @@
-condition,subject,run_id,clip_code,scene_id,outcome,frames,x_traveled,replayed,replay_frames,replay_lives_lost,replay_x_traveled,frames_agree,died_agrees,x_difference
-s1,sub-01,ses-001_run-01,00101010000122,w1l1s0,completed,103,202,True,103,0,130,True,True,-72
-s1,sub-01,ses-001_run-01,00101010000578,w1l1s1,timeout,102,195,True,102,0,190,True,True,-5
