@@ -17,6 +17,8 @@ FRAME_PROBE_TABLES = ["frame_probe.csv"]
 TABLES_FROM_CLIPS = {"s1": [*CONFIDENCE_TABLES, "s1_replay_check.csv"],
                      "s1s2": ["s1s2_replay_check.csv"]}
 COSTS_TABLES = ["costs.csv"]
+LIMITS_TABLES = ["scene_limits.csv"]
+BLIND_TABLES = ["blind_clips.csv", "human_habits.csv"]
 # What the replay of a recording writes next to it (mario.scenes, generate_replays.py).
 REPLAY_SUFFIXES = ["_recording.mp4", "_summary.json", "_variables.json"]
 
@@ -86,6 +88,14 @@ def clips_played(c, condition, subject=None, experiment=None):
     """The clip table of a condition, or the progress file of a run still going, or None."""
     import pandas as pd
 
+    from analysis.blind import conditions
+
+    blind = tables_root(c, subject=subject, experiment=experiment) / BLIND_TABLES[0]
+    for (player, number), name in conditions(blind_tries(c, experiment)).items():
+        if name == condition and blind.is_file():
+            clips = pd.read_csv(blind, dtype={"clip_code": str})
+            clips = clips[(clips["player"] == player) & (clips["try"] == number)]
+            return clips.assign(condition=condition)
     for path in (tables_root(c, subject=subject, experiment=experiment)
                  / f"{condition}_clips.csv",
                  logs_root(c, condition, subject=subject, experiment=experiment)
@@ -124,20 +134,58 @@ def save_recordings(c, condition, experiment, subject, message):
     print(f"💾 {name} saved at {head[:7]}")
 
 
-def make_env(c, smoke, max_clips, subject=None, record_dir=None):
-    """The made-up game for a smoke run, MariHA's clips otherwise."""
+def rules_of(c, experiment=None):
+    """Which clips an experiment plays, and their limit: `experiments:` in invoke.yaml."""
+    from analysis.scoring import LIMIT_RULES
+
+    name = experiment_of(c, experiment)
+    rules = (c.config.get("experiments") or {}).get(name)
+    if rules is None:
+        raise KeyError(f"no rules for {name}: add it under `experiments:` in invoke.yaml.")
+    if rules["limit"] not in LIMIT_RULES:
+        raise ValueError(f"unknown limit rule: {rules['limit']!r} (expected one of {LIMIT_RULES})")
+    return rules
+
+
+def blind_tries(c, experiment=None):
+    """How many times the players that see nothing play each clip; 0 for none."""
+    return rules_of(c, experiment).get("blind_tries", 0)
+
+
+def limits_of(c, subject=None, experiment=None):
+    """Frames by scene, or None when the limit is the human's time on each clip."""
+    import pandas as pd
+
+    if rules_of(c, experiment)["limit"] == "human":
+        return None
+    path = tables_root(c, subject=subject, experiment=experiment) / LIMITS_TABLES[0]
+    if not path.is_file():
+        raise FileNotFoundError(f"{path} is missing: run `invoke run-scene-limits` first.")
+    return pd.read_csv(path).set_index("scene_id")["limit_frames"].to_dict()
+
+
+def env_of(c, smoke, max_clips, subject=None, record_dir=None, experiment=None):
+    """The made-up game for a smoke run, MariHA's clips otherwise: the class, its options."""
     from analysis.env import MarioClips, ToyClips
 
     if smoke:
-        return ToyClips(n_clips=int(max_clips) if max_clips else 3)
-    return MarioClips(
+        return ToyClips, {"n_clips": int(max_clips) if max_clips else 3}
+    return MarioClips, dict(
         mariha_dir=c.config.get("files")["mariha"]["output_file"],
         data_root=c.config.get("files")["mario_data"]["output_file"],
         subject=subject_of(c, subject),
         n_runs=c.config.get("n_runs"),
         max_clips=int(max_clips) if max_clips else None,
         record_dir=record_dir,
+        clip_rule=rules_of(c, experiment)["clips"],
+        limits=limits_of(c, subject, experiment),
     )
+
+
+def make_env(*args, **kwargs):
+    """The game itself, opened: see `env_of` for the arguments."""
+    env_class, options = env_of(*args, **kwargs)
+    return env_class(**options)
 
 
 def make_systems(c, smoke, with_system2):
@@ -172,7 +220,8 @@ def play_condition(c, condition, smoke, max_clips, subject=None, confidence_trig
 
     clips_path = tables_root(c, smoke, subject, experiment) / f"{condition}_clips.csv"
     if clips_path.is_file():
-        listing = make_env(c, smoke, max_clips, subject)  # lists the clips, plays nothing
+        listing = make_env(c, smoke, max_clips, subject,
+                           experiment=experiment)  # lists the clips, plays nothing
         if is_fresh(clips_path, listing.clips()):
             print(f"🫧 Skipping {condition} ({clips_path} holds every clip asked for)")
             return
@@ -190,7 +239,12 @@ def play_condition(c, condition, smoke, max_clips, subject=None, confidence_trig
     )
     print(f"🎮 Playing {condition} with {system1.name}"
           + (f" and {system2.name}" if system2 is not None else ""))
-    env = make_env(c, smoke, max_clips, subject, record_dir=record_dir)
+    env = make_env(c, smoke, max_clips, subject, record_dir=record_dir, experiment=experiment)
+    limits = None if smoke else limits_of(c, subject, experiment)
+    if limits is not None:
+        # MariHA's loader skips a clip whose start state is missing: say what is left.
+        found = len({clip.scene_id for clip in env.clips()})
+        print(f"🗺️  {found} scene(s) to play, of the {len(limits)} that have a limit")
     if clips_path.is_file():
         print(f"♻️  {clips_path} lacks clips of this run: removed, played clips are kept")
         for name in (clips_path.name, *TABLES_FROM_CLIPS[condition]):
@@ -242,7 +296,7 @@ def remove_condition(c, condition, subject=None, experiment=None):
 
 SMOKE_HELP = "Made-up game and stub models, written to output_data/smoke/."
 EXPERIMENT_HELP = "Experiment, e.g. pilot-02 (default: `experiment` in invoke.yaml)."
-CONDITION_HELP = "Condition of the experiment: s1 (default) or s1s2."
+CONDITION_HELP = "Condition of the experiment: s1 (default), s1s2, or a blind try (blindhuman0)."
 CLIPS_HELP = "Play only the first N clips."
 SUBJECT_HELP = "Subject whose clips are played, e.g. sub-03 (default: `subject` in invoke.yaml)."
 
@@ -315,6 +369,86 @@ def fetch(c, mariha_source=None, mario_data_source=None, copy=False):
 # --------------------------------------------------------------------------- #
 # Analysis steps
 # --------------------------------------------------------------------------- #
+@task(help={"subject": SUBJECT_HELP, "experiment": EXPERIMENT_HELP})
+def run_scene_limits(c, subject=None, experiment=None):
+    """
+    The longest attempt allowed in each scene, from the attempts the subject completed.
+
+    Writes scene_limits.csv, for an experiment whose `limit:` is `scene`. Skipped when it
+    exists. Calls nothing.
+    """
+    from analysis.scoring import FRAMES_PER_SECOND, human_attempts, scene_limits
+
+    rules = rules_of(c, experiment)
+    output = tables_root(c, subject=subject, experiment=experiment) / LIMITS_TABLES[0]
+    if rules["limit"] == "human":
+        print("🫧 Skipping scene limits (this experiment uses the human's time on each clip)")
+        return
+    if output.is_file():
+        print(f"🫧 Skipping scene limits ({output} exists)")
+        return
+    table = scene_limits(human_attempts(scenes_root(c), subject_of(c, subject)),
+                         rules["limit_quantile"], rules["limit_multiplier"])
+    output.parent.mkdir(parents=True, exist_ok=True)
+    table.to_csv(output, index=False)
+    seconds = table["limit_frames"] / FRAMES_PER_SECOND
+    print(f"{len(table)} scenes; limit {seconds.median():.1f} s in the median scene, "
+          f"{seconds.max():.1f} s at most")
+    print(f"✅ {output}")
+
+
+@task(help={"smoke": SMOKE_HELP, "subject": SUBJECT_HELP, "experiment": EXPERIMENT_HELP})
+def run_blind(c, smoke=False, subject=None, experiment=None):
+    """
+    The controls: players that never look at the game, several tries on every clip.
+
+    Writes human_habits.csv (what the subject pressed after what) and blind_clips.csv (one
+    row per player, try and clip), for an experiment that sets `blind_tries:`. No model is
+    called. Every attempt is recorded in the dataset of the experiment, one folder per
+    player and try (`cond-blindhuman0/`), without a video: `run-replays --condition
+    blindhuman0` makes those of one try. Skipped when the tables and the folders exist.
+    """
+    import numpy as np
+    from airoh.datalad import _output_dataset_entry, save_output_dataset_at
+
+    from analysis.blind import conditions, habits_table, human_sequences, play_blind
+    from analysis.recordings import write_events
+
+    settings = c.config.get("blind")
+    tries = 2 if smoke else blind_tries(c, experiment)
+    if not tries:
+        print("🫧 Skipping blind players (this experiment sets no `blind_tries:`)")
+        return
+    root = tables_root(c, smoke, subject, experiment)
+    clips_path, habits_path = [root / name for name in BLIND_TABLES]
+    folders = None if smoke else {key: existing_condition_root(c, name, experiment)
+                                  for key, name in conditions(tries).items()}
+    recorded = smoke or all((folder / subject_of(c, subject)).is_dir()
+                            for folder in folders.values())
+    if clips_path.is_file() and habits_path.is_file() and recorded:
+        print(f"🫧 Skipping blind players ({clips_path} exists)")
+        return
+    sequences = [np.arange(9)] if smoke else human_sequences(
+        scenes_root(c), subject_of(c, subject), settings["habits_sessions"])
+    habits = habits_table(sequences)
+    env_class, options = env_of(c, smoke, None, subject, experiment=experiment)
+    clips = play_blind(env_class, options, habits, tries, settings["jobs"], folders)
+    root.mkdir(parents=True, exist_ok=True)
+    habits.to_csv(habits_path, index=False)
+    clips.to_csv(clips_path, index=False)
+    print(clips.assign(cleared=clips["outcome"] == "completed").groupby("player")[
+        ["cleared", "within_human_time"]].mean().round(2).to_string())
+    if not smoke:
+        for name, folder in zip(conditions(tries).values(), folders.values()):
+            write_events(clips_played(c, name, subject, experiment), scenes_root(c), folder)
+        head = save_output_dataset_at(
+            Path.cwd(), _output_dataset_entry(c.config, experiment_of(c, experiment)),
+            f"Clips of {subject_of(c, subject)} played by the blind players",
+            paths=[f"{folder.name}/{subject_of(c, subject)}" for folder in folders.values()])
+        print(f"💾 {experiment_of(c, experiment)} saved at {head[:7]}")
+    print(f"✅ {clips_path}")
+
+
 @task(help={"smoke": SMOKE_HELP, "max-clips": CLIPS_HELP, "subject": SUBJECT_HELP,
             "experiment": EXPERIMENT_HELP})
 def run_s1(c, smoke=False, max_clips=None, subject=None, experiment=None):
@@ -512,11 +646,13 @@ def run(c, force=False, max_clips=None, subject=None, experiment=None):
     if force:
         print("💥 --force: removing every computed output before running")
         clean(c, subject=subject, experiment=experiment)
+    run_scene_limits(c, subject=subject, experiment=experiment)
+    run_blind(c, subject=subject, experiment=experiment)
     run_s1(c, max_clips=max_clips, subject=subject, experiment=experiment)
     run_confidence(c, subject=subject, experiment=experiment)
     run_s1s2(c, max_clips=max_clips, subject=subject, experiment=experiment)
     run_costs(c, subject=subject, experiment=experiment)
-    record_run(c, tasks="run-s1,run-confidence,run-s1s2,run-costs")
+    record_run(c, tasks="run-scene-limits,run-blind,run-s1,run-confidence,run-s1s2,run-costs")
     print("all analyses completed")
 
 
@@ -530,6 +666,7 @@ def run_smoke(c):
     import shutil
 
     shutil.rmtree(tables_root(c, smoke=True), ignore_errors=True)
+    run_blind(c, smoke=True)
     run_s1(c, smoke=True)
     run_confidence(c, smoke=True)
     run_s1s2(c, smoke=True)
@@ -570,6 +707,27 @@ def clean_s1(c, subject=None, experiment=None):
     """
     remove_tables(c, S1_TABLES, subject, experiment)
     remove_condition(c, "s1", subject, experiment)
+
+
+@task(help=CLEAN_HELP)
+def clean_scene_limits(c, subject=None, experiment=None):
+    """
+    Remove the table of run-scene-limits.
+    """
+    remove_tables(c, LIMITS_TABLES, subject, experiment)
+
+
+@task(help=CLEAN_HELP)
+def clean_blind(c, subject=None, experiment=None):
+    """
+    Remove the outputs of run-blind: its tables, and the subject's folder of each try in
+    the dataset of the experiment. What the dataset saved stays in its history.
+    """
+    from analysis.blind import conditions
+
+    remove_tables(c, BLIND_TABLES, subject, experiment)
+    for name in conditions(blind_tries(c, experiment)).values():
+        remove(condition_root(c, name, experiment) / subject_of(c, subject))
 
 
 @task(help=CLEAN_HELP)
@@ -637,6 +795,8 @@ def clean(c, subject=None, experiment=None):
     The steps are called in the body rather than declared as `pre=`, because a
     `pre=` chain only fires when invoke runs the task from the command line.
     """
+    clean_scene_limits(c, subject, experiment)
+    clean_blind(c, subject, experiment)
     clean_s1(c, subject, experiment)
     clean_confidence(c, subject, experiment)
     clean_s1s2(c, subject, experiment)

@@ -133,6 +133,25 @@ uv run invoke get-output-dataset --name pilot-02 --content   # in a fresh clone
   dataset, logs included; what was saved stays in the dataset's history.
 - A `--smoke` run records nothing.
 
+## Which clips, and for how long
+
+Each experiment names its rules under `experiments:` in `invoke.yaml` (handbook decision
+0022):
+
+- `pilot-02` plays every clip, each cut at the time the human took on it (MariHA's rule).
+- `pilot-03` scores: one starting clip per scene, cut at three times the 95th percentile
+  of the attempts that the same participant completed. `run-scene-limits` writes these
+  limits. An experiment is about one participant: nothing is pooled across subjects.
+
+`pilot-03` has two controls that never look at the game (`run-blind`: no model, no cost,
+five tries per clip): `human_habits` presses what the participant pressed, for as long, and
+`random_right` presses random buttons that lean right. Many scenes can be cleared by luck: a
+clear rate means something only next to theirs.
+
+The clip table holds both scores of an attempt: `outcome` (cleared within the limit) and
+`within_human_time` (cleared within the human's own time on that clip). MariHA's loader
+skips a clip whose start state is not on the machine: a run says how many scenes it found.
+
 ## Long runs
 
 A whole subject is days of calls (handbook decision 0019: sub-01 and sub-03, in tmux on
@@ -169,7 +188,9 @@ uv run invoke run-costs --subject sub-01                   # any time, from anot
 | `fetch` | `fetch-mariha` and `fetch-mario-data`, then records the inputs in `source_data/MANIFEST.json`. |
 | `fetch-mariha` | Clones MariHA at the commit of `invoke.yaml`, or links a checkout (`--source`). |
 | `fetch-mario-data` | Links the Mario data (`--source`). It is restricted and never downloaded. |
-| `run` | `run-s1`, `run-confidence`, `run-s1s2`, `run-costs`, then records provenance. `--force`, `--max-clips`, `--subject`, `--experiment`. |
+| `run` | `run-scene-limits`, `run-blind`, `run-s1`, `run-confidence`, `run-s1s2`, `run-costs`, then records provenance. `--force`, `--max-clips`, `--subject`, `--experiment`. |
+| `run-scene-limits` | The longest attempt allowed in each scene, from the attempts the subject completed, for an experiment with `limit: scene`. Calls nothing. `--subject`, `--experiment`. |
+| `run-blind` | The controls: players that never look at the game, for an experiment with `blind_tries:`. Calls nothing. Records every attempt, without a video. `--smoke`, `--subject`, `--experiment`. |
 | `run-s1` | Baseline 1: System 1 alone. Records every clip in the dataset of the experiment, with its logs, and saves it. Resumes a stopped run. `--smoke`, `--max-clips`, `--subject`, `--experiment`. |
 | `run-confidence` | Confidence of System 1 alone against the outcome of clips, and its quantiles. `--smoke`, `--subject`, `--experiment`. |
 | `run-s1s2` | Baseline 2: System 1 with hints of System 2 on low confidence. Records and saves like `run-s1`. Resumes a stopped run. `--smoke`, `--max-clips`, `--subject`, `--experiment`. |
@@ -183,8 +204,10 @@ uv run invoke run-costs --subject sub-01                   # any time, from anot
 | `get-output-dataset` | From airoh: restores a dataset in a fresh clone (`--name`, `--content`). |
 | `run-smoke` | Every step on a made-up game with stub models, into `output_data/smoke/`. |
 | `verify` | Checks that code, config, data and docs agree. Run it before committing. |
-| `clean` | `clean-s1`, `clean-confidence`, `clean-s1s2`, `clean-frame-probe`, `clean-costs` and `clean-replay-check`, for one subject (`--subject`) in one experiment (`--experiment`, on every `clean-` task below that removes computed outputs). |
+| `clean` | `clean-scene-limits`, `clean-blind`, `clean-s1`, `clean-confidence`, `clean-s1s2`, `clean-frame-probe`, `clean-costs` and `clean-replay-check`, for one subject (`--subject`) in one experiment (`--experiment`, on every `clean-` task below that removes computed outputs). |
 | `clean-s1` | Removes the outputs of `run-s1`: its table, and the subject's folder of `cond-s1/` in the dataset, logs included. |
+| `clean-scene-limits` | Removes the output of `run-scene-limits`. |
+| `clean-blind` | Removes the outputs of `run-blind`. |
 | `clean-confidence` | Removes the outputs of `run-confidence`. |
 | `clean-s1s2` | Removes the outputs of `run-s1s2`: its table, and the subject's folder of `cond-s1s2/` in the dataset, logs included. |
 | `clean-replays` | Removes the videos, summaries and game variables of one subject; the recordings stay. `--condition`. |

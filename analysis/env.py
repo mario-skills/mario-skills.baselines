@@ -24,6 +24,7 @@ from pathlib import Path
 import numpy as np
 
 from analysis.prompts import ACTIONS
+from analysis.scoring import select, with_limits
 
 FRAME_SKIP = 4  # MariHA's: one decision is held for 4 frames
 
@@ -35,9 +36,14 @@ class Clip:
     subject: str
     run_id: str
     run_index: int
-    max_frames: int
+    max_frames: int           # the attempt is cut after this many game frames
     human_outcome: str
-    spec: object = None  # MariHA's EpisodeSpec, for MarioClips
+    spec: object = None       # MariHA's EpisodeSpec, for MarioClips
+    human_frames: int = None  # what the human took on this clip
+
+    def __post_init__(self):
+        if self.human_frames is None:  # MariHA's rule: the limit is the human's time
+            self.human_frames = self.max_frames
 
 
 def recording_name(subject, run_id, scene_id, clip_code):
@@ -123,10 +129,12 @@ class MarioClips:
     (`cond-s1/`, handbook decision 0020): with it, every attempt is recorded
     as one `.bk2` (the buttons, and the state the clip starts from), named by
     `recording_name`. Without it nothing is recorded.
+    `clip_rule` and `limits` (frames by scene, None for the human's time on each clip)
+    are the rules of the experiment: see `analysis/scoring.py`.
     """
 
     def __init__(self, mariha_dir, data_root, subject, n_runs=None, max_clips=None,
-                 record_dir=None):
+                 record_dir=None, clip_rule="all", limits=None):
         mariha_dir, data_root = Path(mariha_dir).resolve(), Path(data_root).resolve()
         for path, what in ((mariha_dir / "mariha", "the MariHA checkout"),
                            (data_root / "mario.scenes", "the mario.scenes dataset"),
@@ -150,13 +158,13 @@ class MarioClips:
         specs = load_curriculum(subject, scenes_root=data_root / "mario.scenes")
         if n_runs is not None:
             specs = [spec for spec in specs if spec.run_index < n_runs]
-        if max_clips is not None:
-            specs = specs[:max_clips]
-        self._clips = [
+        clips = [
             Clip(spec.clip_code, spec.scene_id, spec.subject, spec.run_id, spec.run_index,
                  spec.max_steps, spec.outcome, spec)
             for spec in specs
         ]
+        clips = select(clips, clip_rule)[:max_clips]
+        self._clips = clips if limits is None else with_limits(clips, limits)
         self._scene_id, self._scene_env, self._env = None, None, None
         self._record_dir = Path(record_dir).resolve() if record_dir else None
         # The emulator writes its movie here; a finished one is moved to the dataset.

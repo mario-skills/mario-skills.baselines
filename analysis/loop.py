@@ -121,6 +121,9 @@ def summarise_clip(clip, rows, hints, frames, settings, system1_name, system2_na
         "s2_input_tokens": sum(h["input_tokens"] for h in hints),
         "s2_output_tokens": sum(h["output_tokens"] for h in hints),
         "s2_latency_s": sum(h["latency_s"] for h in hints),
+        "human_frames": clip.human_frames, "frame_limit": clip.max_frames,
+        "within_human_time": (rows[-1]["outcome"] == "completed"
+                              and frames <= clip.human_frames),
         **used, **retries,
     }
 
@@ -165,8 +168,12 @@ def _writable(path):
     copy.replace(path)
 
 
-def _add_usage_columns(progress_path):
-    """Give an older progress file the columns of `usage`, empty for the clips it holds.
+# The columns added since the first runs, in their order, right before the retry columns.
+ADDED_COLUMNS = ["human_frames", "frame_limit", "within_human_time", *usage.COLUMNS]
+
+
+def _add_missing_columns(progress_path):
+    """Give an older progress file the columns it lacks, empty for the clips it holds.
 
     Rows are added by position, not by name: without this, the new rows would be
     longer than the header. The values are kept as text, exactly as they were written.
@@ -174,13 +181,12 @@ def _add_usage_columns(progress_path):
     if not Path(progress_path).is_file():
         return
     progress = pd.read_csv(progress_path, dtype=str, keep_default_na=False)
-    missing = [name for name in usage.COLUMNS if name not in progress.columns]
-    if not missing:
+    if all(name in progress.columns for name in ADDED_COLUMNS):
         return
-    position = progress.columns.get_loc("s1_retries")
-    for offset, name in enumerate(missing):
-        progress.insert(position + offset, name, "")
-    progress.to_csv(progress_path, index=False)
+    names = [name for name in progress.columns if name not in ADDED_COLUMNS]
+    position = names.index("s1_retries")
+    names[position:position] = ADDED_COLUMNS
+    progress.reindex(columns=names, fill_value="").to_csv(progress_path, index=False)
 
 
 def _unrecorded(env, clips):
@@ -253,7 +259,7 @@ def play(env, system1, system2, confidence_trigger, settings, decisions_path, hi
     clips = env.clips()
     finished = _finished_clips(progress_path, [decisions_path, hints_path],
                                _unrecorded(env, clips))
-    _add_usage_columns(progress_path)
+    _add_missing_columns(progress_path)
     if finished:
         print(f"  resuming: {len(finished)} clip(s) already played")
     for index, clip in enumerate(clips):
