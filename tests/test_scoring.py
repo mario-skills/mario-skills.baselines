@@ -39,6 +39,17 @@ def test_first_clip_of_each_scene():
 
 
 @pytest.mark.skipif(not (MARIHA / "mariha").exists(), reason="MariHA is not fetched")
+def test_clips_spread_over_each_scene(monkeypatch):
+    monkeypatch.setenv("MARIHA_DATA_ROOT", "")  # restored after the test
+    use_mariha(MARIHA, MARIHA.parent / "mario_data")
+    many = [clip(str(n), "ab"[n % 2]) for n in range(12)] + [clip("99", "c")]
+    chosen = select(many, "spread_per_scene", 3)
+    assert [c.clip_code for c in chosen] == ["2", "3", "6", "7", "10", "11", "99"]
+    with pytest.raises(ValueError, match="clips_per_scene"):
+        select(many, "spread_per_scene")
+
+
+@pytest.mark.skipif(not (MARIHA / "mariha").exists(), reason="MariHA is not fetched")
 def test_the_limit_reaches_the_game_and_the_human_time_is_kept(monkeypatch):
     monkeypatch.setenv("MARIHA_DATA_ROOT", "")  # restored after the test
     use_mariha(MARIHA, MARIHA.parent / "mario_data")

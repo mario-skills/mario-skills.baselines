@@ -152,12 +152,12 @@ class MarioClips:
     (`cond-s1/`, handbook decision 0020): with it, every attempt is recorded
     as one `.bk2` (the buttons, and the state the clip starts from), named by
     `recording_name`. Without it nothing is recorded.
-    `clip_rule` and `limits` (frames by scene, None for the human's time on each clip)
-    are the rules of the experiment: see `analysis/scoring.py`.
+    `clip_rule`, `clips_per_scene` and `limits` (frames by scene, None for the human's time
+    on each clip) are the rules of the experiment: see `analysis/scoring.py`.
     """
 
     def __init__(self, mariha_dir, data_root, subject, n_runs=None, max_clips=None,
-                 record_dir=None, clip_rule="all", limits=None):
+                 record_dir=None, clip_rule="all", clips_per_scene=None, limits=None):
         mariha_dir, data_root = Path(mariha_dir).resolve(), Path(data_root).resolve()
         for path, what in ((mariha_dir / "mariha", "the MariHA checkout"),
                            (data_root / "mario.scenes", "the mario.scenes dataset"),
@@ -184,7 +184,7 @@ class MarioClips:
                  spec.max_steps, spec.outcome, spec)
             for spec in specs
         ]
-        clips = select(clips, clip_rule)[:max_clips]
+        clips = select(clips, clip_rule, clips_per_scene)[:max_clips]
         self._clips = clips if limits is None else limited(clips, limits)
         self._scene_id, self._scene_env, self._env = None, None, None
         self._record_dir = Path(record_dir).resolve() if record_dir else None

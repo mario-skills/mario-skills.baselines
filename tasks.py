@@ -196,6 +196,7 @@ def env_of(c, smoke, max_clips, subject=None, record_dir=None, experiment=None):
         max_clips=int(max_clips) if max_clips else None,
         record_dir=record_dir,
         clip_rule=rules_of(c, experiment)["clips"],
+        clips_per_scene=rules_of(c, experiment).get("clips_per_scene"),
         limits=limits_of(c, subject, experiment),
     )
 

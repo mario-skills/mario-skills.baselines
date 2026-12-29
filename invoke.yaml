@@ -14,7 +14,7 @@ provenance_hash_max_bytes: 104857600
 # `mariha` is MariHA, the benchmark: cloned at `commit` by `invoke fetch-mariha`, or a
 # link to an existing checkout (`--source`). The commit is the pin of the paper hub
 # (mario-skills.paper, invoke.yaml), on MariHA's branch `dev_mario_skills`, which
-# computes the limits by scene.
+# computes the limits by scene and spreads the starting clips over each scene.
 #
 # `mario_data` is a folder holding `mario/` (the ROM integration, from the private
 # mario.stimuli) and `mario.scenes/`. It is never downloaded: link an existing copy
@@ -23,7 +23,7 @@ files:
   mariha:
     output_file: source_data/mariha
     url: https://github.com/courtois-neuromod/MariHA.git
-    commit: 9ac6a1dbaacf11000359bafedae991e8fdce3e64
+    commit: c9f31fefef5c230f72379ca58bd470604d18ecee
   mario_data:
     output_file: source_data/mario_data
     # source: /path/to/mariha/data
@@ -45,7 +45,9 @@ n_runs: null
 experiment: pilot-03
 
 # Which clips an experiment plays, and for how long at most (handbook decision 0022).
-#   clips: `all`, or `first_per_scene` (one starting clip per scene, as MariHA scores).
+#   clips: `all`, `first_per_scene` (one starting clip per scene, as MariHA scores), or
+#          `spread_per_scene` (`clips_per_scene` starting clips, spaced evenly over the
+#          clips of the scene: handbook decision 0025, proposed).
 #   limit: `human` (the time the human took on that clip, MariHA's rule) or `scene`
 #          (`limit_multiplier` times the `limit_quantile` of the attempts that the same
 #          subject completed: `invoke run-scene-limits`).
@@ -56,6 +58,13 @@ experiments:
     limit: human
   pilot-03:
     clips: first_per_scene
+    limit: scene
+    limit_quantile: 0.95
+    limit_multiplier: 3
+    blind_tries: 5
+  pilot-04:
+    clips: spread_per_scene
+    clips_per_scene: 5
     limit: scene
     limit_quantile: 0.95
     limit_multiplier: 3
@@ -81,6 +90,11 @@ output_datasets:
   pilot-03:
     path: output_data/pilot-03
     remotes: [elm]
+  # On this machine only for now. To store it on elm: `remotes: [elm]`, then
+  # `invoke create-output-dataset --name pilot-04` again.
+  pilot-04:
+    path: output_data/pilot-04
+    remotes: []
 
 # `invoke run-replays`: mario.scenes' generate_replays.py runs in an environment of
 # its own, built by uv with this Python and these packages. videogames_utils is

@@ -150,12 +150,17 @@ Each experiment names its rules under `experiments:` in `invoke.yaml` (handbook 
 - `pilot-03` scores: one starting clip per scene, cut at three times the 95th percentile
   of the attempts that the same participant completed. `run-scene-limits` writes these
   limits. An experiment is about one participant: nothing is pooled across subjects.
+- `pilot-04` scores under the same limits, from several starting clips per scene
+  (`clips_per_scene`), spaced evenly over the clips of the participant by MariHA
+  (`source_data/mariha/mariha/eval/spawns.py`; handbook decision 0025, proposed). A scene with fewer clips
+  plays each of them once. The clips depend on the sessions that are on the machine: play
+  every condition of the experiment where the same ones are. Its dataset has no remote yet.
 
 The limits are computed and applied by MariHA (`source_data/mariha/mariha/eval/limits.py`), on its branch
 `dev_mario_skills`. A checkout fetched before that has no such file: `invoke clean-mariha`,
 then `invoke fetch-mariha`.
 
-`pilot-03` has two controls that never look at the game (`run-blind`: no model, no cost,
+`pilot-03` and `pilot-04` have two controls that never look at the game (`run-blind`: no model, no cost,
 five tries per clip): `human_habits` presses what the participant pressed, for as long, and
 `random_right` presses random buttons that lean right. Many scenes can be cleared by luck: a
 clear rate means something only next to theirs.
