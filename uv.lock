@@ -21,14 +21,14 @@ resolution-markers = [
 
 [[package]]
 name = "airoh"
-version = "0.9.1"
+version = "0.9.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "invoke" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/52/46/a159e7dcbb9e8f4ea1103eeb44c527b821cffd7648ca89699a37fba55d14/airoh-0.9.1.tar.gz", hash = "sha256:819a828aa34df8b3f22592ba8fc7ab29cadd9c3ab5cd918d77b938aa4398c555", size = 77829, upload-time = "2026-12-29T03:40:47.817Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/8d/4a/09e17cea9ed7af3dc5202e8f09785bd0d51404867e2251a7066a37477c15/airoh-0.9.2.tar.gz", hash = "sha256:badba0e5ac783e956d863687a93a08ae89edcf0fe3ca64efaf35f2a64cc80ade", size = 78858, upload-time = "2026-12-29T14:10:06.071Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/41/9b/98399f933b59a07a32ad3db2a4c78df4b4321a92471dde5731915401482a/airoh-0.9.1-py3-none-any.whl", hash = "sha256:44057eca7b59f7a7f8d021b73f371a9ce70db2ff0b510ea39fe9a91fab32fd7a", size = 60820, upload-time = "2026-12-29T03:40:46.552Z" },
+    { url = "https://files.pythonhosted.org/packages/3d/3a/b59f5192c4659236a8830a5de4aec2efe7dc20cb5f75465abbfa8e157254/airoh-0.9.2-py3-none-any.whl", hash = "sha256:40f7f5d72978ba31b9f5207ed6b58ec7a84090f9be6ac76a34e164c6f7893653", size = 61299, upload-time = "2026-12-29T14:10:04.806Z" },
 ]
 
 [package.optional-dependencies]
@@ -750,8 +750,8 @@ name = "importlib-metadata"
 version = "10.2.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "lazy-importer", marker = "(python_full_version < '3.14' and sys_platform != 'emscripten') or (python_full_version < '3.12' and sys_platform == 'emscripten')" },
-    { name = "zipp", marker = "(python_full_version < '3.14' and sys_platform != 'emscripten') or (python_full_version < '3.12' and sys_platform == 'emscripten')" },
+    { name = "lazy-importer", marker = "python_full_version < '3.12'" },
+    { name = "zipp", marker = "python_full_version < '3.12'" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/a6/91/0ef39e4ef4407de276289a3759977ac3a8cc546f59c55d725750eae3f41b/importlib_metadata-10.2.0.tar.gz", hash = "sha256:9413a2029fd9ca5669d27f1386071bbfe3c7ebca0545692ec975088241fe1d79", size = 72457, upload-time = "2026-11-09T19:09:10.915Z" }
 wheels = [
@@ -1021,7 +1021,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "airoh", extras = ["datalad"], specifier = ">=0.9.1" },
+    { name = "airoh", extras = ["datalad"], specifier = ">=0.9.2" },
     { name = "anthropic" },
     { name = "google-genai", specifier = ">=3.2.0" },
     { name = "gymnasium", specifier = ">=0.29" },

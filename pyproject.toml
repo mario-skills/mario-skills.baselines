@@ -3,7 +3,7 @@ name = "mario-skills-baselines"
 version = "0.1.0"
 requires-python = ">=3.11"
 dependencies = [
-    "airoh[datalad]>=0.9.1",
+    "airoh[datalad]>=0.9.2",
     "invoke",
     "numpy",
     "pandas>=1.3",
