@@ -44,7 +44,8 @@ these tables from a clone it never runs.
   rewritten at every call.
 - `frame_probe.csv` — decisions of System 1, at several downscale factors, on frames replayed
   from the recordings of `run-s1`, compared with the first factor. Written by `run-frame-probe`.
-- `s1_replay_check.csv`, `s1s2_replay_check.csv` — one row per clip: the clip table
+- `s1_replay_check.csv`, `s1s2_replay_check.csv`, and one per blind try that was
+  replayed (`blindhuman0_replay_check.csv`) — one row per clip: the clip table
   against the replay of the clip's recording. `replayed` (a replay exists),
   `frames_agree` (the replay has as many frames as were played), `died_agrees` (a life
   is lost in the replay exactly when the outcome is `died`), and `x_difference`, the

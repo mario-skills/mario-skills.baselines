@@ -1,0 +1,2 @@
+condition,subject,model,finished,clips,decisions,calls,input_tokens,output_tokens,input_per_mtok,output_per_mtok,dollars,latency_hours,waited_hours,retries,wall_hours,cpu_hours,peak_rss_mb
+s1,sub-01,gemini-decision-2,True,51,3166,3166,2392186,0,0.1,0.0,0.2392186,0.4156699923670951,0.0,0,0.42128811144997597,0.012364613832222227,200.59765625
