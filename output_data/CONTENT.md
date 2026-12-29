@@ -13,9 +13,13 @@ these tables from a clone it never runs.
   (`completed`, `died` or `timeout`), the number of decisions, the number of game
   frames played (`frames`), the distance travelled (`x_traveled`: Mario's position at
   the end minus his position after the first decision), the mean confidence, the calls,
-  tokens and latency of each system, and the refused calls and seconds waited
-  (`s1_retries`, `s1_waited_s`, `s2_retries`, `s2_waited_s`). It exists only when every
-  clip asked for is played; a later run that asks for more clips removes it, and writes
+  tokens and latency of each system, what the process used (below), and the refused
+  calls and seconds waited (`s1_retries`, `s1_waited_s`, `s2_retries`, `s2_waited_s`).
+  `wall_s` is the duration of the clip, waits for the API included; `cpu_s` is the CPU
+  time of the process, emulator included and all threads added up; `peak_rss_mb` is
+  the peak memory of the process since it started, not of that clip alone. The three
+  are empty for a clip played before they were measured, and absent from a table
+  finished before then. The table exists only when every clip asked for is played; a later run that asks for more clips removes it, and writes
   it again at its end. Written by `run-s1`.
 - `s1_confidence_by_outcome.csv` — confidence and entropy of System 1 alone, by clip
   outcome and by number of decisions before the end of the clip. Written by
@@ -29,8 +33,11 @@ these tables from a clone it never runs.
 - `costs.csv` — what the runs cost: one row per condition and model, with the clips
   played, the calls, the input and output tokens, the prices used (dollars per million
   tokens, from `prices:` in `invoke.yaml`), the dollars, the hours of API latency, the
-  hours waited on refused calls, and `finished` (false while the condition is still
-  running: the row then counts the clips played so far). Written by `run-costs`, and
+  hours waited on refused calls, the hours, CPU hours and peak memory of the process
+  that played the clips (`wall_hours`, `cpu_hours`, `peak_rss_mb`: on the row of
+  System 1 only, since one process runs both systems; over the measured clips only, and
+  empty when there are none; replays are not counted), and `finished` (false while the
+  condition is still running: the row then counts the clips played so far). Written by `run-costs`, and
   rewritten at every call.
 - `frame_probe.csv` — decisions of System 1 on saved frames at several downscale
   factors, compared with the first factor. Written by `run-frame-probe`.

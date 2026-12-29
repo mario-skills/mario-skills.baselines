@@ -154,7 +154,8 @@ uv run invoke run-costs --subject sub-01                   # any time, from anot
   `retry: patience_s`, the run stops and says how to resume.
 - **`run-costs` turns the logged tokens into dollars** with the `prices:` of
   `invoke.yaml`. Read the prices again from their source before a long run: a cost is
-  valid for the prices and the date written there.
+  valid for the prices and the date written there. It also adds up the time and CPU
+  measured for each clip, and gives the peak memory.
 - **To go on after a run made with `--max-clips N`, run the command without it** (or with
   a larger N). A step is skipped only when its clip table holds every clip asked for. A
   table that lacks some is stale: it is removed, with the confidence tables and the
@@ -172,7 +173,7 @@ uv run invoke run-costs --subject sub-01                   # any time, from anot
 | `run-s1` | Baseline 1: System 1 alone. Records every clip in the dataset of the experiment, with its logs, and saves it. Resumes a stopped run. `--smoke`, `--max-clips`, `--subject`, `--experiment`. |
 | `run-confidence` | Confidence of System 1 alone against the outcome of clips, and its quantiles. `--smoke`, `--subject`, `--experiment`. |
 | `run-s1s2` | Baseline 2: System 1 with hints of System 2 on low confidence. Records and saves like `run-s1`. Resumes a stopped run. `--smoke`, `--max-clips`, `--subject`, `--experiment`. |
-| `run-costs` | Calls, tokens, dollars and hours by condition and model, from the clip tables and the prices of `invoke.yaml`. Calls nothing; rewritten every time. `--smoke`, `--subject`, `--experiment`. |
+| `run-costs` | Calls, tokens, dollars, hours, CPU and peak memory by condition and model, from the clip tables and the prices of `invoke.yaml`. Calls nothing; rewritten every time. `--smoke`, `--subject`, `--experiment`. |
 | `run-frame-probe` | Decisions of System 1 on saved frames at several downscale factors. Not part of `run`. `--smoke`, `--subject`, `--experiment`. |
 | `run-replays` | Replays the recordings of one subject with `generate_replays.py` of `mario.scenes`: a video, a summary and the game variables next to each `.bk2`; fills the events tables; saves the dataset. Not part of `run`. `--condition`, `--subject`, `--experiment`, `--jobs`. |
 | `run-replay-check` | Compares each replay with the clip table (frames, death, distance) in `<condition>_replay_check.csv`. Not part of `run`. `--condition`, `--subject`, `--experiment`. |

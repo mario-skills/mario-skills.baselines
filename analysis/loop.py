@@ -17,7 +17,7 @@ import numpy as np
 import pandas as pd
 from PIL import Image
 
-from analysis import frames, prompts, trigger
+from analysis import frames, prompts, trigger, usage
 
 
 @dataclass
@@ -99,11 +99,13 @@ def _save_frame(settings, clip, step, frame):
         Image.fromarray(frame).save(path)
 
 
-def summarise_clip(clip, rows, hints, frames, settings, system1_name, system2_name, retries):
+def summarise_clip(clip, rows, hints, frames, settings, system1_name, system2_name, used,
+                   retries):
     """One row per clip: what happened, and what it cost.
 
-    `frames` is the number of game frames played, and `retries` holds the refused
-    calls and the seconds waited during the clip.
+    `frames` is the number of game frames played, `used` holds the time, CPU and memory
+    of the clip, and `retries` the refused calls and the seconds waited. `retries` stays
+    last: `_finished_clips` reads the last column to find a line cut short.
     """
     return {
         "condition": settings.condition, "subject": clip.subject, "run_id": clip.run_id,
@@ -119,7 +121,7 @@ def summarise_clip(clip, rows, hints, frames, settings, system1_name, system2_na
         "s2_input_tokens": sum(h["input_tokens"] for h in hints),
         "s2_output_tokens": sum(h["output_tokens"] for h in hints),
         "s2_latency_s": sum(h["latency_s"] for h in hints),
-        **retries,
+        **used, **retries,
     }
 
 
@@ -161,6 +163,24 @@ def _writable(path):
     copy = path.with_name(path.name + ".copy")
     shutil.copyfile(path, copy)  # the content only: the annexed file is read-only
     copy.replace(path)
+
+
+def _add_usage_columns(progress_path):
+    """Give an older progress file the columns of `usage`, empty for the clips it holds.
+
+    Rows are added by position, not by name: without this, the new rows would be
+    longer than the header. The values are kept as text, exactly as they were written.
+    """
+    if not Path(progress_path).is_file():
+        return
+    progress = pd.read_csv(progress_path, dtype=str, keep_default_na=False)
+    missing = [name for name in usage.COLUMNS if name not in progress.columns]
+    if not missing:
+        return
+    position = progress.columns.get_loc("s1_retries")
+    for offset, name in enumerate(missing):
+        progress.insert(position + offset, name, "")
+    progress.to_csv(progress_path, index=False)
 
 
 def _unrecorded(env, clips):
@@ -233,18 +253,20 @@ def play(env, system1, system2, confidence_trigger, settings, decisions_path, hi
     clips = env.clips()
     finished = _finished_clips(progress_path, [decisions_path, hints_path],
                                _unrecorded(env, clips))
+    _add_usage_columns(progress_path)
     if finished:
         print(f"  resuming: {len(finished)} clip(s) already played")
     for index, clip in enumerate(clips):
         if clip.clip_code in finished:
             continue
-        before = _retry_counters(system1, system2)
+        before, started = _retry_counters(system1, system2), usage.start()
         rows, hints, frames = play_clip(env, clip, system1, system2, confidence_trigger,
                                         settings)
+        used = usage.since(started)
         after = _retry_counters(system1, system2)
         summary = summarise_clip(
             clip, rows, hints, frames, settings, system1.name,
-            system2.name if system2 is not None else "none",
+            system2.name if system2 is not None else "none", used,
             {key: after[key] - before[key] for key in after})
         _append(decisions_path, rows)
         _append(hints_path, hints, HINT_COLUMNS)

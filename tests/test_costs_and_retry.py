@@ -48,6 +48,25 @@ def test_cost_table_from_a_finished_and_a_running_condition(tmp_path):
     assert (fast["latency_hours"], fast["waited_hours"], fast["retries"]) == (1.0, 4.0, 2)
 
 
+def test_costs_of_the_process_are_counted_once(tmp_path):
+    used = [{"wall_s": 3600.0, "cpu_s": 1800.0, "peak_rss_mb": 300.0},
+            {"wall_s": 7200.0, "cpu_s": 1800.0, "peak_rss_mb": 500.0},
+            {"wall_s": None, "cpu_s": None, "peak_rss_mb": None}]  # played before the measure
+    pd.DataFrame([clip_row(**values) for values in used]).to_csv(
+        tmp_path / "s1s2_clips.csv", index=False)
+    table = cost_table(tmp_path, logs_dirs(tmp_path), PRICES).set_index("model")
+    columns = ["wall_hours", "cpu_hours", "peak_rss_mb"]
+    assert table.loc["fast", columns].tolist() == [3.0, 1.0, 500.0]
+    assert table.loc["slow", columns].isna().all()
+
+
+def test_costs_of_a_table_without_the_measures(tmp_path):
+    pd.DataFrame([clip_row()]).to_csv(tmp_path / "s1s2_clips.csv", index=False)
+    table = cost_table(tmp_path, logs_dirs(tmp_path), PRICES)
+    assert table[["wall_hours", "cpu_hours", "peak_rss_mb"]].isna().all().all()
+    assert table["dollars"].sum() == pytest.approx(0.5 + 2.0)
+
+
 def test_unknown_model_has_no_price(tmp_path):
     pd.DataFrame([clip_row(system1="unknown")]).to_csv(tmp_path / "s1s2_clips.csv", index=False)
     with pytest.raises(KeyError, match="no price"):

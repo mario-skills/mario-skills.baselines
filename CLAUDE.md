@@ -33,7 +33,7 @@ Credentials come from the environment: `GEMINI_API_KEY` for System 1 (or `gcloud
 uv run invoke fetch           # MariHA's code, link to the Mario data, input manifest
 uv run invoke run             # the two baselines for one subject (calls paid APIs; skips finished steps, resumes a stopped one)
 uv run invoke run --subject sub-03   # another subject: its own folders
-uv run invoke run-costs       # calls, tokens, dollars and hours so far (calls nothing)
+uv run invoke run-costs       # calls, tokens, dollars, hours, CPU and memory so far (calls nothing)
 uv run invoke run --force     # clean everything first, then run from scratch
 uv run invoke run-smoke       # every step on a made-up game with stub models: no key, no data
 uv run invoke run-frame-probe # System 1 on saved frames at several downscale factors
@@ -56,6 +56,7 @@ uv run pytest                 # unit tests
 - `analysis/trigger.py` — confidence, entropy and the confidence trigger.
 - `analysis/loop.py` — plays clips and writes the decision log, the hint log and the clip table. It saves after every clip and skips the clips of the progress file, so a stopped run resumes with the same command; a clip whose recording is missing is played again. A log that was saved in the dataset is a link into the annex: `_writable` replaces it by a copy before the run adds to it, and stops when its content is not on this machine. The clip table is written only when every clip asked for is played. It is not a lock: `is_fresh` compares it with the clips of the current run, and `play_condition` (`tasks.py`) removes a stale one, with the tables computed from the same clips (`TABLES_FROM_CLIPS`), then resumes from the progress file.
 - `analysis/retry.py` — the patient retry of both API clients (`retry:` in `invoke.yaml`).
+- `analysis/usage.py` — the wall time, CPU time and peak memory of the process, measured around each clip. In the clip table these columns come before the retry columns, because `_finished_clips` reads the last column to find a line cut short. `_add_usage_columns` gives them to a progress file written before they existed.
 - `analysis/costs.py` — the cost table, from the clip tables and `prices:` in `invoke.yaml`. **A price is never typed from memory:** it is read from the vendor's page, with the date and the source written beside it.
 - `analysis/confidence.py`, `analysis/frame_probe.py` — the confidence tables and the frame probe.
 - **A `--smoke` run uses the made-up game and stub models and writes to `output_data/smoke/`.** Nothing measured there is a result. Real runs write their tables to `output_data/tables/<experiment>/<subject>/` (`--experiment` and `--subject`, defaults in `invoke.yaml`) and everything large to the dataset of the experiment; the tables of two subjects never mix, and the trigger threshold is read from the tables of the same subject and experiment.

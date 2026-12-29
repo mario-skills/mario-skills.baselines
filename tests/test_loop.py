@@ -3,7 +3,7 @@
 import numpy as np
 import pandas as pd
 
-from analysis import prompts
+from analysis import prompts, usage
 from analysis.env import ToyClips
 from analysis.loop import Settings, play
 from analysis.system1 import StubSystem1
@@ -19,6 +19,13 @@ def run(tmp_path, name, with_system2):
     return [pd.read_csv(path) for path in paths]
 
 
+def assert_same_tables(first, second):
+    """Equal, except for what is measured on the machine: it is never twice the same."""
+    for one, two in zip(first, second):
+        pd.testing.assert_frame_equal(one.drop(columns=usage.COLUMNS, errors="ignore"),
+                                      two.drop(columns=usage.COLUMNS, errors="ignore"))
+
+
 def test_probabilities_sum_to_one(tmp_path):
     decisions, _, clips = run(tmp_path, "s1", with_system2=False)
     columns = [f"p_{key}" for key in prompts.ACTION_KEYS]
@@ -30,8 +37,7 @@ def test_probabilities_sum_to_one(tmp_path):
 def test_same_seed_same_tables(tmp_path):
     first = run(tmp_path / "a", "s1", with_system2=False)
     second = run(tmp_path / "b", "s1", with_system2=False)
-    for one, two in zip(first, second):
-        pd.testing.assert_frame_equal(one, two)
+    assert_same_tables(first, second)
 
 
 def test_hints_reach_system1(tmp_path):
@@ -99,8 +105,7 @@ def play_stopped_once(tmp_path, env):
 def test_resume_between_clips_gives_the_same_tables(tmp_path):
     whole = run(tmp_path / "whole", "s1s2", with_system2=True)
     resumed = play_stopped_once(tmp_path / "resumed", StoppingClips("toy001", n_clips=2))
-    for one, two in zip(whole, resumed):
-        pd.testing.assert_frame_equal(one, two)
+    assert_same_tables(whole, resumed)
 
 
 def test_resume_inside_a_clip_plays_it_once(tmp_path):
@@ -121,3 +126,27 @@ def test_a_line_cut_short_is_played_again(tmp_path):
     again = run(tmp_path, "s1", with_system2=False)
     assert list(again[2]["clip_code"]) == list(whole[2]["clip_code"])
     assert len(again[0]) == again[2]["decisions"].sum()
+
+
+def test_each_clip_has_its_time_cpu_and_memory(tmp_path):
+    _, _, clips = run(tmp_path, "s1", with_system2=False)
+    assert (clips[usage.COLUMNS] > 0).all().all()
+    assert clips.columns[-1] == "s2_waited_s"  # what `_finished_clips` relies on
+
+
+def test_an_older_progress_file_is_resumed(tmp_path):
+    whole = run(tmp_path, "s1", with_system2=False)
+    progress = tmp_path / "s1_clips_progress.csv"
+    older = pd.read_csv(progress, dtype=str).drop(columns=usage.COLUMNS).iloc[:1]
+    older.to_csv(progress, index=False)
+    first_clip = progress.read_text().splitlines()[1]
+    (tmp_path / "s1_clips.csv").unlink()
+
+    decisions, _, clips = run(tmp_path, "s1", with_system2=False)
+    assert list(clips.columns) == list(whole[2].columns)
+    assert list(clips["clip_code"]) == ["toy000", "toy001"]
+    assert clips[usage.COLUMNS].isna().all(axis=1).tolist() == [True, False]
+    assert clips["s2_waited_s"].tolist() == [0.0, 0.0]  # nothing shifted
+    kept = pd.read_csv(progress, dtype=str, keep_default_na=False).drop(columns=usage.COLUMNS)
+    assert ",".join(kept.iloc[0]) == first_clip  # copied as it was, not played again
+    assert not decisions.duplicated(["clip_code", "step"]).any()

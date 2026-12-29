@@ -381,7 +381,7 @@ def run_s1s2(c, smoke=False, max_clips=None, subject=None, experiment=None):
 @task(help={"smoke": SMOKE_HELP, "subject": SUBJECT_HELP, "experiment": EXPERIMENT_HELP})
 def run_costs(c, smoke=False, subject=None, experiment=None):
     """
-    What the runs cost: calls, tokens, dollars and hours, by condition and model.
+    What the runs cost: calls, tokens, dollars, hours, CPU and memory, by condition and model.
 
     Reads the clip tables (or the progress file of a run that is still going) and the
     prices of invoke.yaml. Calls nothing, and is rewritten every time: it is cheap, and
@@ -394,7 +394,8 @@ def run_costs(c, smoke=False, subject=None, experiment=None):
             for condition in ("s1", "s1s2")}
     table = write_table(root, logs, c.config.get("prices"), root / COSTS_TABLES[0])
     print(table[["condition", "model", "finished", "clips", "calls", "dollars",
-                 "latency_hours", "waited_hours"]].to_string(index=False))
+                 "latency_hours", "waited_hours", "wall_hours", "cpu_hours",
+                 "peak_rss_mb"]].to_string(index=False))
     print(f"✅ {root / COSTS_TABLES[0]}")
 
 
