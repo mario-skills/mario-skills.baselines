@@ -190,7 +190,7 @@ uv run invoke run-costs --subject sub-01                   # any time, from anot
 | `fetch-mario-data` | Links the Mario data (`--source`). It is restricted and never downloaded. |
 | `run` | `run-scene-limits`, `run-blind`, `run-s1`, `run-confidence`, `run-s1s2`, `run-costs`, then records provenance. `--force`, `--max-clips`, `--subject`, `--experiment`. |
 | `run-scene-limits` | The longest attempt allowed in each scene, from the attempts the subject completed, for an experiment with `limit: scene`. Calls nothing. `--subject`, `--experiment`. |
-| `run-blind` | The controls: players that never look at the game, for an experiment with `blind_tries:`. Calls nothing, records nothing. `--smoke`, `--subject`, `--experiment`. |
+| `run-blind` | The controls: players that never look at the game, for an experiment with `blind_tries:`. Calls nothing. Records every attempt, without a video. `--smoke`, `--subject`, `--experiment`. |
 | `run-s1` | Baseline 1: System 1 alone. Records every clip in the dataset of the experiment, with its logs, and saves it. Resumes a stopped run. `--smoke`, `--max-clips`, `--subject`, `--experiment`. |
 | `run-confidence` | Confidence of System 1 alone against the outcome of clips, and its quantiles. `--smoke`, `--subject`, `--experiment`. |
 | `run-s1s2` | Baseline 2: System 1 with hints of System 2 on low confidence. Records and saves like `run-s1`. Resumes a stopped run. `--smoke`, `--max-clips`, `--subject`, `--experiment`. |

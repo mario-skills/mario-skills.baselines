@@ -57,7 +57,8 @@ these tables from a clone it never runs.
   used, and `limit_frames`, the longest attempt allowed. Written by `run-scene-limits`.
 - `blind_clips.csv` — the controls that never look at the game: one row per `player`
   (`human_habits` or `random_right`), `try` and clip, with the columns of `s1_clips.csv`
-  that describe the play. Written by `run-blind`.
+  that describe the play. The recordings are in the dataset, one folder per player and
+  try: `cond-blindhuman0/`, `cond-blindrandom0/` and so on. Written by `run-blind`.
 - `human_habits.csv` — how many times the participant went from one action (`after`, a
   row) to another (a column), one decision (4 frames) apart; the row `start` counts the
   first action of each clip. Written by `run-blind`.

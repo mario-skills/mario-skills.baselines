@@ -23,7 +23,14 @@ from analysis.prompts import ACTIONS
 from analysis.system1 import Decision, StubSystem1
 
 FRAMES_PER_DECISION = 4
-PLAYERS = ("human_habits", "random_right")
+# Each player, and how its folders are named in the dataset: `cond-blindhuman0/` is try 0.
+PLAYERS = {"human_habits": "blindhuman", "random_right": "blindrandom"}
+
+
+def conditions(tries):
+    """The condition of every try, by (player, try): one folder of recordings each."""
+    return {(player, number): f"{label}{number}"
+            for player, label in PLAYERS.items() for number in range(tries)}
 
 
 def to_actions(a, b, left, right):
@@ -105,9 +112,16 @@ def play_once(env_class, env_options, player, habits, seed):
     return clips
 
 
-def play_blind(env_class, env_options, habits, tries, jobs):
-    """Every player, `tries` times: one row per player, try and clip."""
+def play_blind(env_class, env_options, habits, tries, jobs, record_dirs=None):
+    """Every player, `tries` times: one row per player, try and clip.
+
+    `record_dirs` gives the folder of recordings of each (player, try); None records nothing.
+    """
+    def options(key):
+        return env_options if record_dirs is None else {
+            **env_options, "record_dir": record_dirs[key]}
+
     with ProcessPoolExecutor(max_workers=jobs) as pool:
-        futures = [pool.submit(play_once, env_class, env_options, player, habits, seed)
-                   for player in PLAYERS for seed in range(tries)]
+        futures = [pool.submit(play_once, env_class, options(key), key[0], habits, key[1])
+                   for key in conditions(tries)]
         return pd.concat([future.result() for future in futures], ignore_index=True)
