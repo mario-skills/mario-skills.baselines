@@ -1,0 +1,4 @@
+[submodule "output_data/pilot-02"]
+	path = output_data/pilot-02
+	url = ./output_data/pilot-02
+	datalad-id = 9f8314d5-14d7-4908-a8f1-3ad303dca1a5
