@@ -9,7 +9,6 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-CONDITIONS = ["s1", "s1s2"]
 FREE_MODELS = {"stub"}  # the stub models of a smoke run cost nothing
 
 
@@ -66,10 +65,10 @@ def cost_table(tables_dir, logs_dirs, prices):
     """One row per condition and model, for the conditions that were played.
 
     `tables_dir` holds the clip tables of one subject, and `logs_dirs` gives the folder
-    of the progress file of each condition.
+    of the progress file of each condition looked for.
     """
     rows = []
-    for condition in CONDITIONS:
+    for condition in logs_dirs:
         finished = Path(tables_dir) / f"{condition}_clips.csv"
         progress = Path(logs_dirs[condition]) / f"{condition}_clips_progress.csv"
         path = finished if finished.is_file() else progress
