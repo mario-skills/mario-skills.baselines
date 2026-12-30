@@ -56,7 +56,8 @@ class Triggers:
 
     `fire` returns the name of what fired, `start`, `confidence`, `stuck` or `both` (the last
     two), or an empty string. Without `stuck`, only the confidence calls: the baseline of
-    decision 0018. With `start`, the first decision of a clip always calls (decision 0028).
+    decision 0018. With `start`, every clip has a call at its second decision, and none at
+    the first (decision 0028): two frames exist by then, and they show what moves.
     """
 
     def __init__(self, low_confidence, refractory, stuck=None, start=False):
@@ -78,6 +79,8 @@ class Triggers:
 
     def fire(self, value, step):
         if self.start and step == 0:
+            return ""
+        if self.start and step == 1:
             self._last = step
             return "start"
         low = self.low_confidence is not None and self.low_confidence.wants(value)

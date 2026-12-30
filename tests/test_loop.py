@@ -120,11 +120,26 @@ def test_both_triggers_share_one_refractory_period():
 
 def test_the_start_trigger_calls_first_and_shares_the_refractory_period():
     triggers = make_triggers(0.5, 3, start=True)
-    assert [triggers.fire(0.2, step) for step in range(6)] == [
-        "start", "", "", "", "confidence", ""]
+    assert [triggers.fire(0.2, step) for step in range(7)] == [
+        "", "start", "", "", "", "confidence", ""]
     triggers.reset()
-    assert triggers.fire(0.9, 0) == "start"  # whatever the confidence, in every clip
-    assert make_triggers(0.5, 3).fire(0.9, 0) == ""  # off by default
+    assert triggers.fire(0.9, 1) == "start"  # whatever the confidence, in every clip
+    assert make_triggers(0.5, 3).fire(0.9, 1) == ""  # off by default
+
+
+def test_the_call_at_the_start_shows_two_frames(tmp_path):
+    class Watching(StubSystem2):
+        shown = []
+
+        def advise(self, frames_png, probabilities, stuck=False, start=False):
+            if start:
+                self.shown.append(len(frames_png))
+            return super().advise(frames_png, probabilities, stuck, start)
+
+    play(ToyClips(2), StubSystem1(seed=0), Watching(), make_triggers(0.6, 5, start=True),
+         Settings("s1s2", 2, 1, 2, 1),
+         *[tmp_path / f"{kind}.csv" for kind in ("decisions", "hints", "clips")])
+    assert Watching.shown == [2, 2]
 
 
 class ListeningMemory:
