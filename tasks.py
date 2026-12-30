@@ -172,6 +172,11 @@ def blind_tries(c, experiment=None):
     return rules_of(c, experiment).get("blind_tries", 0)
 
 
+def starts_with_a_call(c, smoke=False, experiment=None):
+    """Whether System 2 is called at the start of each clip; always in a smoke run."""
+    return smoke or rules_of(c, experiment).get("system2_at_start", False)
+
+
 def limits_of(c, subject=None, experiment=None):
     """Frames by scene, or None when the limit is the human's time on each clip."""
     import pandas as pd
@@ -200,6 +205,7 @@ def env_of(c, smoke, max_clips, subject=None, record_dir=None, experiment=None):
         clip_rule=rules_of(c, experiment)["clips"],
         clips_per_scene=rules_of(c, experiment).get("clips_per_scene"),
         limits=limits_of(c, subject, experiment),
+        end_on_death=rules_of(c, experiment).get("end_on_death", False),
     )
 
 
@@ -550,7 +556,8 @@ def run_confidence(c, smoke=False, subject=None, experiment=None):
 def run_s1s2(c, smoke=False, max_clips=None, subject=None, experiment=None):
     """
     Baseline 2: System 1 plays, and System 2 writes a hint when confidence is low or
-    when Mario is stuck (`trigger:` in invoke.yaml).
+    when Mario is stuck (`trigger:` in invoke.yaml), and at the start of each clip in an
+    experiment that asks for it (`system2_at_start:`).
 
     The game is paused during every call. The threshold comes from invoke.yaml, or
     from the confidence quantiles of run-confidence for the same subject and experiment.
@@ -562,9 +569,12 @@ def run_s1s2(c, smoke=False, max_clips=None, subject=None, experiment=None):
 
     settings = c.config.get("trigger")
     threshold = threshold_of(c, smoke, subject, experiment)
-    print(f"🎚️  Confidence threshold: {threshold:.3f}; stuck: {settings['stuck'] or 'off'}")
+    start = starts_with_a_call(c, smoke, experiment)
+    print(f"🎚️  Confidence threshold: {threshold:.3f}; stuck: {settings['stuck'] or 'off'}; "
+          f"start of the clip: {'on' if start else 'off'}")
     play_condition(c, "s1s2", smoke, max_clips, subject,
-                   make_triggers(threshold, settings["refractory"], settings["stuck"]), experiment)
+                   make_triggers(threshold, settings["refractory"], settings["stuck"], start),
+                   experiment)
 
 
 @task(help={"smoke": SMOKE_HELP, "subject": SUBJECT_HELP, "experiment": EXPERIMENT_HELP})
@@ -660,7 +670,7 @@ def run_s2_forecast(c, smoke=False, subject=None, experiment=None):
     decisions = s1_decisions(c, smoke, subject, experiment)
     simulated = {name: simulate(decisions, triggers) for name, triggers in scenarios(
         threshold_of(c, smoke, subject, experiment), trigger["refractory"],
-        trigger["stuck"]).items()}
+        trigger["stuck"], starts_with_a_call(c, smoke, experiment)).items()}
     system2 = make_system2("stub" if smoke else s2["kind"], s2["model"], s2["effort"],
                            s2["max_tokens"], retry["max_wait_s"], retry["patience_s"])
     replay = replay_of(c, decisions, smoke, subject, experiment)

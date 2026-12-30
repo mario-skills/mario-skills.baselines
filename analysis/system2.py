@@ -14,6 +14,7 @@ class Advice:
     input_tokens: int
     output_tokens: int
     stop_reason: str
+    tool_calls: tuple = ()  # what a System 2 with tools asked for; none here
 
 
 class StubSystem2:
@@ -21,10 +22,10 @@ class StubSystem2:
 
     name = "stub"
 
-    def count_input_tokens(self, frames_png, probabilities, stuck=False):
+    def count_input_tokens(self, frames_png, probabilities, stuck=False, start=False):
         return 0
 
-    def advise(self, frames_png, probabilities, stuck=False):
+    def advise(self, frames_png, probabilities, stuck=False, start=False):
         return Advice("Keep running right and jump over what is in the way.", 0.0, 0, 0, "stub")
 
 
@@ -49,7 +50,7 @@ class ClaudeSystem2:
         self._max_tokens = max_tokens
         self._client = anthropic.Anthropic()
 
-    def _request(self, frames_png, probabilities, stuck):
+    def _request(self, frames_png, probabilities, stuck, start):
         """What is sent, for a call and for its token count alike."""
         content = [
             {"type": "image", "source": {
@@ -57,21 +58,22 @@ class ClaudeSystem2:
                 "data": base64.standard_b64encode(png).decode("ascii")}}
             for png in frames_png
         ]
-        content.append({"type": "text", "text": prompts.system2_user_text(probabilities, stuck)})
+        content.append({"type": "text",
+                        "text": prompts.system2_user_text(probabilities, stuck, start)})
         # `thinking` is left out: Sonnet and Opus 5.6 always think, and `effort` sets how
         # much. The thinking is billed as output tokens.
         return {"model": self.name, "system": prompts.SYSTEM2_SYSTEM,
                 "output_config": {"effort": self._effort},
                 "messages": [{"role": "user", "content": content}]}
 
-    def count_input_tokens(self, frames_png, probabilities, stuck=False):
+    def count_input_tokens(self, frames_png, probabilities, stuck=False, start=False):
         """The input tokens of a call, from the token-counting endpoint: free, an estimate."""
-        request = self._request(frames_png, probabilities, stuck)
+        request = self._request(frames_png, probabilities, stuck, start)
         return self.patience.call(
             lambda: self._client.messages.count_tokens(**request))[0].input_tokens
 
-    def advise(self, frames_png, probabilities, stuck=False):
-        request = self._request(frames_png, probabilities, stuck)
+    def advise(self, frames_png, probabilities, stuck=False, start=False):
+        request = self._request(frames_png, probabilities, stuck, start)
         response, latency = self.patience.call(lambda: self._client.messages.create(
             max_tokens=self._max_tokens, **request))
         text = ""

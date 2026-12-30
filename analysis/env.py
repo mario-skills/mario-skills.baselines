@@ -9,9 +9,10 @@ Two environments with the same small interface:
 
 Interface: `clips()` lists the clips; `reset(clip)` returns the first frame;
 `step(action)` returns `(frame, reward, done, info)`, where `info` has `x_pos` and,
-once done, `outcome` in {"completed", "died", "timeout"} and `frames`, the game frames
-played. Frames are (H, W, 3) uint8. `recording(clip)` is the file that holds the
-recording of a clip once it is played, or None for an environment that records nothing.
+once done, `outcome` in {"completed", "died", "timeout"}, `frames`, the game frames
+played, and `death_kind` (`pit`, `enemy`, or empty when nobody died or it is not known).
+Frames are (H, W, 3) uint8. `recording(clip)` is the file that holds the recording of a
+clip once it is played, or None for an environment that records nothing.
 """
 
 import dataclasses
@@ -124,7 +125,8 @@ class ToyClips:
         self._air = max(0, self._air - 1)
         info = {"x_pos": self._x}
         if outcome:
-            info.update(outcome=outcome, frames=self._frames)
+            info.update(outcome=outcome, frames=self._frames,
+                        death_kind="enemy" if outcome == "died" else "")
         return self._frame(), float(dx), outcome is not None, info
 
     def recording(self, clip):
@@ -154,10 +156,13 @@ class MarioClips:
     `recording_name`. Without it nothing is recorded.
     `clip_rule`, `clips_per_scene` and `limits` (frames by scene, None for the human's time
     on each clip) are the rules of the experiment: see `analysis/scoring.py`.
+    `end_on_death` ends an attempt at the first sign of a death (MariHA's option, handbook
+    decision 0028), and tells its kind.
     """
 
     def __init__(self, mariha_dir, data_root, subject, n_runs=None, max_clips=None,
-                 record_dir=None, clip_rule="all", clips_per_scene=None, limits=None):
+                 record_dir=None, clip_rule="all", clips_per_scene=None, limits=None,
+                 end_on_death=False):
         mariha_dir, data_root = Path(mariha_dir).resolve(), Path(data_root).resolve()
         for path, what in ((mariha_dir / "mariha", "the MariHA checkout"),
                            (data_root / "mario.scenes", "the mario.scenes dataset"),
@@ -191,6 +196,7 @@ class MarioClips:
         # The emulator writes its movie here; a finished one is moved to the dataset.
         self._scratch = Path(tempfile.mkdtemp(prefix="bk2-")) if record_dir else None
         self._clip = None
+        self._end_on_death = end_on_death
 
     def clips(self):
         return list(self._clips)
@@ -239,6 +245,7 @@ class MarioClips:
             scene_id=scene_id,
             exit_point=self._metadata[scene_id]["exit_point"],
             stimuli_path=self._data_root / "mario",
+            end_on_death=self._end_on_death,
         )
         self._env = FrameSkipWrapper(ActionWrapper(self._scene_env), n_skip=FRAME_SKIP)
         self._scene_id = scene_id
@@ -261,6 +268,7 @@ class MarioClips:
             info["outcome"] = "timeout"
         if terminated or truncated:
             info["frames"] = int(self._scene_env.episode_stats.steps)
+            info["death_kind"] = raw.get("death_kind") or ""
             if self._record_dir is not None:
                 self._keep_recording()
         return np.asarray(frame, dtype=np.uint8), float(reward), terminated or truncated, info

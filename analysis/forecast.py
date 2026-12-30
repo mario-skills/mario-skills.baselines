@@ -28,12 +28,14 @@ def simulate(decisions, triggers):
     return pd.DataFrame(calls, columns=["clip_code", "step", "trigger", "outcome"])
 
 
-def scenarios(threshold, refractory, stuck):
+def scenarios(threshold, refractory, stuck, start=False):
     """Each trigger alone, then what the run will use."""
     alone = {"confidence": make_triggers(threshold, refractory)}
     if stuck:
         alone["stuck"] = make_triggers(None, refractory, stuck)
         alone["confidence+stuck"] = make_triggers(threshold, refractory, stuck)
+    if start:
+        alone[f"start+{list(alone)[-1]}"] = make_triggers(threshold, refractory, stuck, start)
     return alone
 
 
@@ -49,7 +51,8 @@ def input_tokens_per_call(system2, calls, decisions, histories_of, downscale, ma
     counts = [
         system2.count_input_tokens(frames.encode(history, downscale),
                                    log.loc[place, columns].to_numpy(dtype=float),
-                                   stuck=fired in ("stuck", "both"))
+                                   stuck=fired in ("stuck", "both"),
+                                   start=fired == "start")
         for place, fired, (_, history) in zip(places, picked["trigger"], histories_of(places))]
     return float(np.mean(counts))
 

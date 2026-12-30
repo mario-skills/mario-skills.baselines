@@ -70,9 +70,9 @@ class ListeningSystem2(StubSystem2):
     def __init__(self):
         self.stuck = []
 
-    def advise(self, frames_png, probabilities, stuck=False):
+    def advise(self, frames_png, probabilities, stuck=False, start=False):
         self.stuck.append(stuck)
-        return super().advise(frames_png, probabilities, stuck)
+        return super().advise(frames_png, probabilities, stuck, start)
 
 
 def play_motionless(tmp_path, stuck):
@@ -116,6 +116,72 @@ def test_both_triggers_share_one_refractory_period():
         fired.append(triggers.fire(0.9 if step == 4 else 0.2, step))
         triggers.observe(0)
     assert fired == ["confidence", "", "", "", "stuck", "", "", "", "both"]
+
+
+def test_the_start_trigger_calls_first_and_shares_the_refractory_period():
+    triggers = make_triggers(0.5, 3, start=True)
+    assert [triggers.fire(0.2, step) for step in range(6)] == [
+        "start", "", "", "", "confidence", ""]
+    triggers.reset()
+    assert triggers.fire(0.9, 0) == "start"  # whatever the confidence, in every clip
+    assert make_triggers(0.5, 3).fire(0.9, 0) == ""  # off by default
+
+
+class ListeningMemory:
+    def __init__(self):
+        self.events, self.played = [], []
+
+    def on_task_start(self, task_idx, run_id):
+        self.events.append(("start", run_id))
+
+    def on_episode_start(self, clip):
+        self.events.append(("play", clip.clip_code))
+
+    def on_episode_end(self, clip, played):
+        self.events.append(("played", clip.clip_code))
+        self.played.append(played)
+
+    def on_task_end(self, task_idx):
+        self.events.append(("end", task_idx))
+
+
+class TwoRuns(ToyClips):
+    """Four made-up clips: two in each of two runs."""
+
+    def __init__(self, n_clips=4):
+        super().__init__(n_clips=n_clips)
+        for index, clip in enumerate(self._clips):
+            clip.run_index, clip.run_id = index // 2, f"ses-toy_run-0{index // 2 + 1}"
+
+
+def play_with_memory(tmp_path, n_clips=4, last_task_ends=True):
+    memory = ListeningMemory()
+    play(TwoRuns(n_clips), StubSystem1(seed=0), StubSystem2(), make_triggers(0.6, 5, start=True),
+         Settings("s1s2", 2, 1, 2, 1),
+         *[tmp_path / f"s1s2_{kind}.csv" for kind in ("decisions", "hints", "clips")],
+         memory=memory, last_task_ends=last_task_ends)
+    return memory
+
+
+def test_a_memory_is_told_of_every_clip_and_run_boundary(tmp_path):
+    memory = play_with_memory(tmp_path)
+    codes = [f"toy00{number}" for number in range(4)]
+    clip = {code: [("play", code), ("played", code)] for code in codes}
+    assert memory.events == [("start", "ses-toy_run-01"), *clip["toy000"], *clip["toy001"],
+                             ("end", 0), ("start", "ses-toy_run-02"), *clip["toy002"],
+                             *clip["toy003"], ("end", 1)]
+    for played in memory.played:
+        assert len(played.seen) == len(played.rows) + 1  # one per decision, then the last
+        assert played.hints[0]["trigger"] == "start"
+        assert (played.death_kind == "enemy") == (played.rows[-1]["outcome"] == "died")
+
+
+def test_a_run_cut_short_stays_open_and_is_ended_when_resumed(tmp_path):
+    memory = play_with_memory(tmp_path, n_clips=1, last_task_ends=False)
+    assert ("end", 0) not in memory.events
+    resumed = play_with_memory(tmp_path)
+    assert ("play", "toy000") not in resumed.events
+    assert resumed.events.index(("end", 0)) < resumed.events.index(("play", "toy002"))
 
 
 def test_older_logs_are_resumed_with_the_trigger_column(tmp_path):

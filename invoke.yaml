@@ -23,7 +23,7 @@ files:
   mariha:
     output_file: source_data/mariha
     url: https://github.com/courtois-neuromod/MariHA.git
-    commit: c9f31fefef5c230f72379ca58bd470604d18ecee
+    commit: 1ca4980686dd4d469b92183de0603f81b3c4b9f5
   mario_data:
     output_file: source_data/mario_data
     # source: /path/to/mariha/data
@@ -52,6 +52,10 @@ experiment: pilot-03
 #          (`limit_multiplier` times the `limit_quantile` of the attempts that the same
 #          subject completed: `invoke run-scene-limits`).
 #   blind_tries: how many times the players that see nothing play each clip (none if absent).
+#   end_on_death: end an attempt at the first sign of a death, which is then never a success
+#          (handbook decision 0028, proposed; false if absent, MariHA's rule).
+#   system2_at_start: call System 2 at the first decision of each clip too (0028; false if
+#          absent).
 experiments:
   pilot-02:
     clips: all
@@ -69,6 +73,15 @@ experiments:
     limit_quantile: 0.95
     limit_multiplier: 3
     blind_tries: 5
+  pilot-05:
+    clips: spread_per_scene
+    clips_per_scene: 5
+    limit: scene
+    limit_quantile: 0.95
+    limit_multiplier: 3
+    blind_tries: 5
+    end_on_death: true
+    system2_at_start: true
 
 # The players that see nothing (`invoke run-blind`). The buttons of the subject are read
 # in these sessions, which must be unpacked; `jobs` tries are played at the same time.
@@ -94,6 +107,9 @@ output_datasets:
   # `invoke create-output-dataset --name pilot-04` again.
   pilot-04:
     path: output_data/pilot-04
+    remotes: []
+  pilot-05:
+    path: output_data/pilot-05
     remotes: []
 
 # `invoke run-replays`: mario.scenes' generate_replays.py runs in an environment of
@@ -170,7 +186,8 @@ prices:
     read: 2026-12-24
     source: https://platform.claude.com/docs/en/about-claude/pricing
 
-# When System 2 is called: two triggers under one refractory period.
+# When System 2 is called: two triggers under one refractory period, and a third at the
+# start of each clip for an experiment with `system2_at_start`.
 #
 # Low confidence of System 1 (handbook decision 0018). With `threshold: null`, the threshold is the `quantile` of
 # the confidence of System 1 alone, read from s1_confidence_quantiles.csv of the same

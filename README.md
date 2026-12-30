@@ -170,12 +170,17 @@ Each experiment names its rules under `experiments:` in `invoke.yaml` (handbook 
   (`source_data/mariha/mariha/eval/spawns.py`; handbook decision 0025). A scene with fewer clips
   plays each of them once. The clips depend on the sessions that are on the machine: play
   every condition of the experiment where the same ones are. Its dataset has no remote yet.
+- `pilot-05` (nothing played yet: it waits for handbook decision 0028) plays the clips of
+  `pilot-04` with two changes. An attempt ends at the first sign of a death
+  (`end_on_death`, an option of MariHA), so that a fall past the exit no longer counts as
+  completed, and System 2 is also called at the start of each clip (`system2_at_start`).
+  Its clear rates cannot be compared with those of the earlier experiments.
 
 The limits are computed and applied by MariHA (`source_data/mariha/mariha/eval/limits.py`), on its branch
 `dev_mario_skills`. A checkout fetched before that has no such file: `invoke clean-mariha`,
 then `invoke fetch-mariha`.
 
-`pilot-03` and `pilot-04` have two controls that never look at the game (`run-blind`: no model, no cost,
+`pilot-03`, `pilot-04` and `pilot-05` have two controls that never look at the game (`run-blind`: no model, no cost,
 five tries per clip): `human_habits` presses what the participant pressed, for as long, and
 `random_right` presses random buttons that lean right. Many scenes can be cleared by luck: a
 clear rate means something only next to theirs.
@@ -225,7 +230,7 @@ uv run invoke run-costs --subject sub-01                   # any time, from anot
 | `run-blind` | The controls: players that never look at the game, for an experiment with `blind_tries:`. Calls nothing. Records every attempt, without a video, and saves the dataset. `--smoke`, `--subject`, `--experiment`. |
 | `run-s1` | Baseline 1: System 1 alone. Records every clip in the dataset of the experiment, with its logs, and saves it. Resumes a stopped run. `--smoke`, `--max-clips`, `--subject`, `--experiment`. |
 | `run-confidence` | Confidence of System 1 alone against the outcome of clips, and its quantiles. `--smoke`, `--subject`, `--experiment`. |
-| `run-s1s2` | Baseline 2: System 1 with hints of System 2 on low confidence or when Mario is stuck. Records and saves like `run-s1`. Resumes a stopped run. `--smoke`, `--max-clips`, `--subject`, `--experiment`. |
+| `run-s1s2` | Baseline 2: System 1 with hints of System 2 on low confidence or when Mario is stuck, and at the start of each clip in `pilot-05`. Records and saves like `run-s1`. Resumes a stopped run. `--smoke`, `--max-clips`, `--subject`, `--experiment`. |
 | `run-costs` | Calls, tokens, dollars, hours, CPU and peak memory by condition and model, from the clip tables and the prices of `invoke.yaml`. Calls nothing; rewritten every time. `--smoke`, `--subject`, `--experiment`. |
 | `run-frame-probe` | Decisions of System 1 at several downscale factors, on frames replayed from the recordings of `run-s1`. Not part of `run`. `--smoke`, `--subject`, `--experiment`. |
 | `run-hint-probe` | Whether System 1 follows a hint in words: its decisions without and with five hints, on frames replayed from the recordings of `run-s1`. Not part of `run`; calls System 1 only. `--smoke`, `--subject`, `--experiment`. |

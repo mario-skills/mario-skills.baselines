@@ -17,7 +17,9 @@ these tables from a clone it never runs.
   calls and seconds waited (`s1_retries`, `s1_waited_s`, `s2_retries`, `s2_waited_s`).
   `human_frames` is what the human took on that clip, `frame_limit` the longest attempt
   allowed, and `within_human_time` whether the agent completed the scene in no more
-  frames than the human took, whatever the human's outcome.
+  frames than the human took, whatever the human's outcome. `death_kind` is `pit` or
+  `enemy` for a death in an experiment that ends attempts there (`end_on_death`), and is
+  empty otherwise.
   `wall_s` is the duration of the clip, waits for the API included; `cpu_s` is the CPU
   time of the process, emulator included and all threads added up; `peak_rss_mb` is
   the peak memory of the process since it started, not of that clip alone. These six
@@ -111,8 +113,9 @@ the clips:
   `run-replays`. Written by `run-s1`, `run-s1s2` and `run-blind`, and again by `run-replays`.
 - `<subject>/logs/` — one row per decision (`s1_decisions.csv`, `s1s2_decisions.csv`),
   one row per hint (`s1_hints.csv`, `s1s2_hints.csv`, with the text of each hint; `trigger` says what
-  called, `confidence`, `stuck` or `both`, in the hints and in the decisions, and is empty
-  in the rows written before the stuck trigger), one
+  called, `start`, `confidence`, `stuck` or `both`, in the hints and in the decisions, and is empty
+  in the rows written before the stuck trigger; `tool_calls` is empty for the baselines, whose
+  System 2 has no tools), one
   row per clip played so far (`s1_clips_progress.csv`, `s1s2_clips_progress.csv`: what a
   stopped run resumes from). The blind players leave no log.
 

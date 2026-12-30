@@ -1,4 +1,4 @@
-"""When System 2 is called: low confidence of System 1, or a player that is stuck."""
+"""When System 2 is called: a clip that starts, low confidence of System 1, a stuck player."""
 
 from collections import deque
 
@@ -52,16 +52,18 @@ class StuckTrigger:
 
 
 class Triggers:
-    """Both triggers under one refractory period: at most one call per `refractory` decisions.
+    """The triggers under one refractory period: at most one call per `refractory` decisions.
 
-    `fire` returns the name of what fired, `confidence`, `stuck` or `both`, or an empty
-    string. Without `stuck`, only the confidence calls: the baseline of decision 0018.
+    `fire` returns the name of what fired, `start`, `confidence`, `stuck` or `both` (the last
+    two), or an empty string. Without `stuck`, only the confidence calls: the baseline of
+    decision 0018. With `start`, the first decision of a clip always calls (decision 0028).
     """
 
-    def __init__(self, low_confidence, refractory, stuck=None):
+    def __init__(self, low_confidence, refractory, stuck=None, start=False):
         self.low_confidence = low_confidence
         self.refractory = refractory
         self.stuck = stuck
+        self.start = start
         self.reset()
 
     def reset(self):
@@ -75,6 +77,9 @@ class Triggers:
             self.stuck.observe(x_pos)
 
     def fire(self, value, step):
+        if self.start and step == 0:
+            self._last = step
+            return "start"
         low = self.low_confidence is not None and self.low_confidence.wants(value)
         stuck = self.stuck is not None and self.stuck.wants()
         if not (low or stuck):
@@ -85,7 +90,7 @@ class Triggers:
         return "both" if low and stuck else "stuck" if stuck else "confidence"
 
 
-def make_triggers(threshold, refractory, stuck=None):
+def make_triggers(threshold, refractory, stuck=None, start=False):
     """The triggers from the settings of invoke.yaml; `stuck` is None or its two settings."""
     return Triggers(None if threshold is None else ConfidenceTrigger(threshold), refractory,
-                    StuckTrigger(stuck["window"], stuck["min_pixels"]) if stuck else None)
+                    StuckTrigger(stuck["window"], stuck["min_pixels"]) if stuck else None, start)

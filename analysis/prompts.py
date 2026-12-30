@@ -67,11 +67,17 @@ SYSTEM2_SYSTEM = "\n\n".join(
 # window:` in invoke.yaml is 30 decisions of 4 frames: change both together.
 SYSTEM2_STUCK = "The player has not advanced for about 2 seconds."
 
+# Added when the call comes from the start of the clip (handbook decision 0028).
+# DRAFT: the author has not approved this wording yet. No paid run before that.
+SYSTEM2_START = "The stretch starts now: the player has not moved yet."
 
-def system2_user_text(probabilities, stuck=False):
+
+def system2_user_text(probabilities, stuck=False, start=False):
     """The text shown to System 2 under the frames: the probabilities of System 1."""
     lines = [f"- {name}: {p:.2f}" for name, p in zip(ACTIONS, probabilities)]
     text = "The player's current probability for each action:\n" + "\n".join(lines)
+    if start:
+        return f"{text}\n\n{SYSTEM2_START}"
     return f"{text}\n\n{SYSTEM2_STUCK}" if stuck else text
 
 

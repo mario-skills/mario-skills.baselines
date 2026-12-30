@@ -105,8 +105,8 @@ def play_once(env_class, env_options, player, habits, seed):
                  Settings("blind", 1, 1, 1, 1), *paths)
         clips = pd.read_csv(paths[2], dtype={"clip_code": str})
     clips = clips[["subject", "run_id", "clip_code", "scene_id", "human_outcome", "outcome",
-                   "decisions", "frames", "x_traveled", "human_frames", "frame_limit",
-                   "within_human_time"]]
+                   "death_kind", "decisions", "frames", "x_traveled", "human_frames",
+                   "frame_limit", "within_human_time"]]
     clips.insert(0, "try", seed)
     clips.insert(0, "player", player)
     return clips

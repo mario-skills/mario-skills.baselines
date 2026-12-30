@@ -8,6 +8,7 @@ The game is paused while either system thinks: the emulator only advances when
 `env.step` is called. Latency is logged, never charged to the game.
 """
 
+import json
 import shutil
 from collections import deque
 from dataclasses import dataclass
@@ -28,10 +29,22 @@ class Settings:
     system2_downscale: int
 
 
-def play_clip(env, clip, system1, system2, triggers, settings):
-    """Play one clip. Returns (decision rows, hint rows)."""
+@dataclass
+class Played:
+    """One clip, once played: what is logged, and what a memory needs."""
+
+    rows: list        # one per decision
+    hints: list       # one per call to System 2
+    frames: int       # game frames played
+    death_kind: str   # "pit", "enemy", or empty
+    seen: list        # the frame seen at each decision, then the last one
+
+
+def play_clip(env, clip, system1, system2, triggers, settings, keep_frames=False):
+    """Play one clip. `seen` is kept only when asked for: it is large."""
     frame = env.reset(clip)
     recent = deque([frame], maxlen=max(settings.system1_n_frames, settings.system2_n_frames))
+    seen = [frame] if keep_frames else []
     if triggers is not None:
         triggers.reset()
     hint, hint_id, rows, hints, done, step = None, 0, [], [], False, 0
@@ -45,7 +58,8 @@ def play_clip(env, clip, system1, system2, triggers, settings):
         if fired:
             advice = system2.advise(
                 frames.encode(history[-settings.system2_n_frames:], settings.system2_downscale),
-                decision.probabilities, stuck=fired in ("stuck", "both"))
+                decision.probabilities, stuck=fired in ("stuck", "both"),
+                start=fired == "start")
             hint_id += 1
             hint = advice.text or hint  # an empty answer keeps the previous hint
             hints.append({
@@ -54,6 +68,7 @@ def play_clip(env, clip, system1, system2, triggers, settings):
                 "stop_reason": advice.stop_reason, "latency_s": advice.latency_s,
                 "input_tokens": advice.input_tokens,
                 "output_tokens": advice.output_tokens,
+                "tool_calls": json.dumps(advice.tool_calls) if advice.tool_calls else "",
             })
             # System 1 decides again with the new hint, on the same frames.
             decision = system1.decide(
@@ -67,6 +82,8 @@ def play_clip(env, clip, system1, system2, triggers, settings):
                        s1_input_tokens=row["s1_input_tokens"] + first["s1_input_tokens"])
         frame, reward, done, info = env.step(row["action"])
         recent.append(frame)
+        if keep_frames:
+            seen.append(frame)
         if triggers is not None:
             triggers.observe(info["x_pos"])
         row.update(reward=reward, x_pos=info["x_pos"])
@@ -74,7 +91,7 @@ def play_clip(env, clip, system1, system2, triggers, settings):
         step += 1
     for row in rows:
         row.update(outcome=info["outcome"], decisions_to_end=len(rows) - 1 - row["step"])
-    return rows, hints, info["frames"]
+    return Played(rows, hints, info["frames"], info["death_kind"], seen)
 
 
 def _decision_row(clip, condition, step, decision, called_with_hint):
@@ -91,14 +108,14 @@ def _decision_row(clip, condition, step, decision, called_with_hint):
     return row
 
 
-def summarise_clip(clip, rows, hints, frames, settings, system1_name, system2_name, used,
-                   retries):
+def summarise_clip(clip, played, settings, system1_name, system2_name, used, retries):
     """One row per clip: what happened, and what it cost.
 
-    `frames` is the number of game frames played, `used` holds the time, CPU and memory
-    of the clip, and `retries` the refused calls and the seconds waited. `retries` stays
-    last: `_finished_clips` reads the last column to find a line cut short.
+    `used` holds the time, CPU and memory of the clip, and `retries` the refused calls and
+    the seconds waited. `retries` stays last: `_finished_clips` reads the last column to
+    find a line cut short.
     """
+    rows, hints, frames = played.rows, played.hints, played.frames
     return {
         "condition": settings.condition, "subject": clip.subject, "run_id": clip.run_id,
         "clip_code": clip.clip_code, "scene_id": clip.scene_id,
@@ -116,12 +133,12 @@ def summarise_clip(clip, rows, hints, frames, settings, system1_name, system2_na
         "human_frames": clip.human_frames, "frame_limit": clip.max_frames,
         "within_human_time": (rows[-1]["outcome"] == "completed"
                               and frames <= clip.human_frames),
-        **used, **retries,
+        **used, "death_kind": played.death_kind, **retries,
     }
 
 
 HINT_COLUMNS = ["condition", "clip_code", "step", "trigger", "hint_id", "hint",
-                "stop_reason", "latency_s", "input_tokens", "output_tokens"]
+                "stop_reason", "latency_s", "input_tokens", "output_tokens", "tool_calls"]
 
 
 def _retry_counters(system1, system2):
@@ -162,9 +179,11 @@ def _writable(path):
 
 # The columns added since the first runs, in their order: to the progress file, right
 # before the retry columns, and to each log, right before the column named.
-ADDED_COLUMNS = ["human_frames", "frame_limit", "within_human_time", *usage.COLUMNS]
+ADDED_COLUMNS = ["human_frames", "frame_limit", "within_human_time", *usage.COLUMNS,
+                 "death_kind"]
 ADDED_TO_DECISIONS = (["trigger"], "confidence_before_hint")
 ADDED_TO_HINTS = (["trigger"], "hint_id")
+ADDED_LAST_TO_HINTS = (["tool_calls"], None)
 
 
 def _add_missing_columns(table_path, added=ADDED_COLUMNS, before="s1_retries"):
@@ -179,7 +198,7 @@ def _add_missing_columns(table_path, added=ADDED_COLUMNS, before="s1_retries"):
     if all(name in table.columns for name in added):
         return
     names = [name for name in table.columns if name not in added]
-    position = names.index(before)
+    position = len(names) if before is None else names.index(before)
     names[position:position] = added
     table.reindex(columns=names, fill_value="").to_csv(table_path, index=False)
 
@@ -236,13 +255,32 @@ def is_fresh(clips_path, clips):
     return {clip.clip_code for clip in clips} <= played
 
 
+def _task_boundary(memory, previous, clip):
+    """Tell the memory that a run ended and that another starts: MariHA's task boundary.
+
+    A resumed run passes here for its finished clips too, so the end of a task can be told
+    twice: a memory must do nothing the second time.
+    """
+    if memory is None or (previous is not None and previous.run_id == clip.run_id):
+        return
+    if previous is not None:
+        memory.on_task_end(previous.run_index)
+    memory.on_task_start(clip.run_index, clip.run_id)
+
+
 def play(env, system1, system2, triggers, settings, decisions_path, hints_path,
-         clips_path, progress_path=None):
+         clips_path, progress_path=None, memory=None, last_task_ends=True):
     """Play every clip of `env` that is not played yet, saving after each clip.
 
     Writes the decision log, the hint log and the progress file (one row per clip
     played so far). When every clip is played, the progress file is copied to the
     clip table: the clip table exists only for a finished run.
+
+    `memory` is told what happens, with the names of MariHA's hooks (a task is a run):
+    `on_task_start(task_idx, run_id)`, `on_episode_start(clip)`, `on_episode_end(clip,
+    played)` and `on_task_end(task_idx)`, where MariHA updates an agent. With
+    `last_task_ends=False` the last run is left open: for `--max-clips`, which stops in the
+    middle of a run that a later command goes on with.
     """
     decisions_path, hints_path, clips_path = map(Path, (decisions_path, hints_path, clips_path))
     if progress_path is None:
@@ -257,24 +295,36 @@ def play(env, system1, system2, triggers, settings, decisions_path, hints_path,
     _add_missing_columns(progress_path)
     _add_missing_columns(decisions_path, *ADDED_TO_DECISIONS)
     _add_missing_columns(hints_path, *ADDED_TO_HINTS)
+    _add_missing_columns(hints_path, *ADDED_LAST_TO_HINTS)
     if finished:
         print(f"  resuming: {len(finished)} clip(s) already played")
+    previous = None
     for index, clip in enumerate(clips):
+        _task_boundary(memory, previous, clip)
+        previous = clip
         if clip.clip_code in finished:
             continue
+        if memory is not None:
+            memory.on_episode_start(clip)
         before, started = _retry_counters(system1, system2), usage.start()
-        rows, hints, frames = play_clip(env, clip, system1, system2, triggers, settings)
+        played = play_clip(env, clip, system1, system2, triggers, settings,
+                           keep_frames=memory is not None)
+        rows, hints = played.rows, played.hints
         used = usage.since(started)
         after = _retry_counters(system1, system2)
         summary = summarise_clip(
-            clip, rows, hints, frames, settings, system1.name,
+            clip, played, settings, system1.name,
             system2.name if system2 is not None else "none", used,
             {key: after[key] - before[key] for key in after})
+        if memory is not None:  # before the progress file, or a stop would lose the episode
+            memory.on_episode_end(clip, played)
         _append(decisions_path, rows)
         _append(hints_path, hints, HINT_COLUMNS)
         _append(progress_path, [summary])  # last: this line is what marks the clip as played
         print(f"  clip {index + 1}/{len(clips)} {clip.clip_code} {clip.scene_id}: "
               f"{summary['outcome']} after {len(rows)} decisions, {len(hints)} hint(s)",
               flush=True)
+    if memory is not None and previous is not None and last_task_ends:
+        memory.on_task_end(previous.run_index)
     env.close()
     shutil.copyfile(progress_path, clips_path)
