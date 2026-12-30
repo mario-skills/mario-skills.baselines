@@ -66,7 +66,8 @@ these tables from a clone it never runs.
   replayed (`blindhuman0_replay_check.csv`) — one row per clip: the clip table
   against the replay of the clip's recording. `replayed` (a replay exists),
   `frames_agree` (the replay has as many frames as were played), `died_agrees` (a life
-  is lost in the replay exactly when the outcome is `died`), and `x_difference`, the
+  is lost in the replay exactly when the outcome is `died`; empty for a death that ended the
+  attempt at once, `end_on_death`), and `x_difference`, the
   distance of the replay (`replay_x_traveled`, from the scroll registers) minus
   `x_traveled`: the two are not the same measure. Written by `run-replay-check`.
 

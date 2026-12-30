@@ -150,7 +150,8 @@ def check_replays(clips, condition_dir):
     """One row per clip: what the clip table says against what the replay shows.
 
     `frames_agree`: the replay has as many frames as were played. `died_agrees`: a
-    life was lost in the replay exactly when the outcome is `died`. `x_difference`:
+    life was lost in the replay exactly when the outcome is `died`; it is left empty for a
+    death with a `death_kind`, whose recording stops before the life is lost. `x_difference`:
     the distance of the replay (`X_Traveled`, from the scroll registers) minus the
     distance of the clip table (`x_traveled`, from Mario's position after the first
     decision to his position at the end). The two are not the same measure.
@@ -164,13 +165,16 @@ def check_replays(clips, condition_dir):
                "clip_code": clip.clip_code, "scene_id": clip.scene_id,
                "outcome": clip.outcome, "frames": clip.frames, "x_traveled": clip.x_traveled,
                "replayed": summary is not None}
+        # Absent from the tables of older experiments, and empty (NaN) without a death.
+        ended_at_death = isinstance(getattr(clip, "death_kind", None), str)
         if summary is not None:
             replay_frames = summary["EndFrame"] - summary["StartFrame"]
             row.update(
                 replay_frames=replay_frames, replay_lives_lost=summary["Lives_lost"],
                 replay_x_traveled=summary["X_Traveled"],
                 frames_agree=replay_frames == clip.frames,
-                died_agrees=(summary["Lives_lost"] > 0) == (clip.outcome == "died"),
+                died_agrees=None if ended_at_death else (
+                    (summary["Lives_lost"] > 0) == (clip.outcome == "died")),
                 x_difference=summary["X_Traveled"] - clip.x_traveled)
         rows.append(row)
     columns = ["condition", "subject", "run_id", "clip_code", "scene_id", "outcome",

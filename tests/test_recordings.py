@@ -161,3 +161,12 @@ def test_replay_check_compares_frames_death_and_distance(tmp_path):
     assert first["replayed"] and first["frames_agree"] and first["died_agrees"]
     assert first["x_difference"] == -9
     assert not second["replayed"] and pd.isna(second["frames_agree"])
+
+
+def test_replay_check_leaves_an_attempt_that_ended_at_a_death_alone(tmp_path):
+    # The recording stops at the first sign of the death: no life is lost in the replay.
+    write_summary(tmp_path, "00101010000122", "w1l1s0", StartFrame=122, EndFrame=182,
+                  Lives_lost=0, X_Traveled=41)
+    clips = CLIPS.assign(death_kind=["pit", None])
+    first = check_replays(clips, tmp_path).set_index("clip_code").loc["00101010000122"]
+    assert first["frames_agree"] and pd.isna(first["died_agrees"])

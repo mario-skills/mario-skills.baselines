@@ -757,7 +757,7 @@ def run_replay_check(c, condition="s1", subject=None, experiment=None):
     replayed = table[table["replayed"]]
     print(f"{len(replayed)} of {len(table)} clip(s) replayed; frames agree for "
           f"{int(replayed['frames_agree'].sum())}, death agrees for "
-          f"{int(replayed['died_agrees'].sum())}")
+          f"{int(replayed['died_agrees'].eq(True).sum())}")
     print(f"✅ {output}")
 
 
