@@ -95,8 +95,8 @@ uv run invoke run-s1s2 --max-clips 3
 ```
 
 The forecast replays the triggers over the decisions of System 1 alone. Its input tokens
-are counted by the Claude API; its output tokens are an assumption
-(`forecast: s2_output_tokens`), to be replaced by the value measured on the first clips.
+are counted by the Claude API; its output tokens are a setting
+(`forecast: s2_output_tokens`), the mean measured on the calls of `pilot-03`.
 Once hints change the play, the real counts will differ.
 
 ## Recordings
@@ -266,6 +266,5 @@ See `source_data/CONTENT.md` for the inputs and who can get them, and
 The loop, the tables and the smoke test run with stub models. System 1 has answered
 calls through Vertex AI (handbook run entry of 2026-12-23) and has played the clips of
 one session of sub-01 in `pilot-02`, recorded one file per clip (run entries of
-2026-12-29). No run of System 1 has used the packed recordings yet. **System 2 has not written a hint yet**: its
-request has only been sent to the free token-counting endpoint. The runs are logged in the handbook,
-not here.
+2026-12-29), then those of `pilot-03` and `pilot-04`. System 2 has written its first hints in
+`pilot-03`. The runs are logged in the handbook, not here.

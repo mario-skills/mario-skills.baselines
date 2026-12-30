@@ -202,11 +202,11 @@ hint_probe:
   max_frames: 40
 
 # The forecast of the calls to System 2. Its input tokens are counted by the API (free) on
-# `max_requests` real requests. Its output tokens (the hint, and the thinking before it)
-# cannot be known without a paid call: `s2_output_tokens` is an ASSUMPTION per call, to be
-# replaced by the value measured in the first clips of `run-s1s2`.
+# at most `max_requests` real requests. Its output tokens cannot be known without a paid call:
+# `s2_output_tokens`, per call, is the mean measured on the 107 calls of `pilot-03` (it was an
+# assumption of 300 before that run). Another model or another wording needs a new measure.
 forecast:
-  s2_output_tokens: 300
+  s2_output_tokens: 141
   max_requests: 5
 
 # `invoke verify` settings. See CLAUDE.md, "Verification".

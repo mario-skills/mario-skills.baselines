@@ -58,7 +58,7 @@ these tables from a clone it never runs.
   (`all`), with the calls, the clips with a call and the calls per decision. The dollars are
   those the hints add (`s2_dollars`, and `s1_dollars` for the second decision of System 1 at
   each hint). `s2_input_tokens_per_call` is counted by the API on a few real requests;
-  `s2_output_tokens_per_call_assumed` is an assumption, not a measure. Written by
+  `s2_output_tokens_per_call_assumed` is a setting of `invoke.yaml`, not counted on these calls. Written by
   `run-s2-forecast`.
 - `s1_replay_check.csv`, `s1s2_replay_check.csv`, and one per blind try that was
   replayed (`blindhuman0_replay_check.csv`) — one row per clip: the clip table
