@@ -7,9 +7,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 `mario-skills.baselines` holds the baselines of the mario-skills study: the fast and slow systems alone, with no memory and no consolidation, on the MariHA benchmark. It is a component of the paper hub `mario-skills.paper`, which pins it at a commit and reads its committed tables. It was made from the `airoh-mini` template and is built on the [`invoke`](https://www.pyinvoke.org/) task runner and the `airoh` package.
 
 - **Baseline 1 (`s1`):** Gemini Decision 2 answers one multiple-choice question over MariHA's nine actions, once every 4 frames.
-- **Baseline 2 (`s1s2`):** the same, and when the confidence of System 1 is low a Claude model writes a short hint that is added to the input of System 1. The game is paused during every call.
+- **Baseline 2 (`s1s2`):** the same, and when the confidence of System 1 is low, or Mario is stuck, a Claude model writes a short hint that is added to the input of System 1. The game is paused during every call.
 
-**The handbook decides.** Design choices (models, trigger, clock, controls) are decided in the study's handbook, `mario-skills.handbook` (decision 0018 for these baselines, 0019 for the whole-subject runs, 0020 for the recordings, 0022 for the scoring rules, 0025 for the starting clips of `pilot-04`), not here. Do not change what the experiment is without a decision there.
+**The handbook decides.** Design choices (models, trigger, clock, controls) are decided in the study's handbook, `mario-skills.handbook` (decision 0018 for these baselines, 0019 for the whole-subject runs, 0020 for the recordings, 0022 for the scoring rules, 0025 for the starting clips of `pilot-04`, 0026 for the stuck trigger), not here. Do not change what the experiment is without a decision there.
 
 **We change MariHA as little as possible.** We use what it already does, with its formats and names, and add something of our own only when the study cannot do without it. Before proposing a format, a tool or a decision, read how MariHA's `main` (its scripts included) and `mario.scenes` do it.
 
@@ -39,6 +39,8 @@ uv run invoke run-costs       # calls, tokens, dollars, hours, CPU and memory so
 uv run invoke run --force     # clean everything first, then run from scratch
 uv run invoke run-smoke       # every step on a made-up game with stub models: no key, no data
 uv run invoke run-frame-probe # System 1 on replayed frames at several downscale factors
+uv run invoke run-hint-probe  # does System 1 follow a hint in words? (System 1 only, a few cents)
+uv run invoke run-s2-forecast # calls to System 2 and their cost, from the log of run-s1 (no paid call)
 uv run invoke create-output-dataset --name <experiment>   # once: the dataset the recordings go to
 uv run invoke run-replays     # videos, summaries and game variables of the recordings (not part of run)
 uv run invoke run-replay-check  # the replays against the clip table (not part of run)
@@ -57,10 +59,12 @@ uv run pytest                 # unit tests
 - `analysis/blind.py` — the controls that never look at the game (`run-blind`): the habits of the participant, and the stub of System 1. Seeded by the number of the try, and recorded in one folder per player and try (`cond-blindhuman0/`), whose name works as a `--condition` of `run-replays` and `run-replay-check`.
 - `analysis/recordings.py` — what sits beside the recordings: the events table of each run (`write_events`), the check of the replays against the clip table (`check_replays`), and the recordings of each session in one `gamelogs.tar` (`pack_gamelogs`, a copy of what `source_data/mariha/scripts/generate_model_bk2.py` does, and `unpack_gamelogs`). The loop, the replays and the frame probe work on the loose files of `gamelogs/`, which the dataset ignores: a task unpacks before it reads and packs before it saves. Packing leaves an unchanged archive alone (git-annex would store it twice) and never drops a recording.
 - `analysis/system1.py`, `analysis/system2.py` — the API clients, each with a stub.
-- `analysis/trigger.py` — confidence, entropy and the confidence trigger.
+- `analysis/trigger.py` — confidence, entropy, and the two triggers (`ConfidenceTrigger`, `StuckTrigger`) under one refractory period (`Triggers`, built by `make_triggers` from `trigger:` in `invoke.yaml`). The stuck trigger reads Mario's position from the game state: it is never shown to a model. `SYSTEM2_STUCK` in `analysis/prompts.py` says its window in words: change both together.
+- `analysis/forecast.py` — replays the same trigger classes over the decision log of System 1 alone: calls, tokens and dollars (`run-s2-forecast`). Its output tokens are an assumption of `invoke.yaml`, never a measure.
+- `analysis/hint_probe.py` — the decisions of System 1 without and with the hints of `HINT_PROBE_HINTS` (`run-hint-probe`), on frames replayed by `analysis/frame_probe.py`.
 - `analysis/loop.py` — plays clips and writes the decision log, the hint log and the clip table. It saves after every clip and skips the clips of the progress file, so a stopped run resumes with the same command; a clip whose recording is missing is played again. A log that was saved in the dataset is a link into the annex: `_writable` replaces it by a copy before the run adds to it, and stops when its content is not on this machine. The clip table is written only when every clip asked for is played. It is not a lock: `is_fresh` compares it with the clips of the current run, and `play_condition` (`tasks.py`) removes a stale one, with the tables computed from the same clips (`TABLES_FROM_CLIPS`), then resumes from the progress file.
 - `analysis/retry.py` — the patient retry of both API clients (`retry:` in `invoke.yaml`).
-- `analysis/usage.py` — the wall time, CPU time and peak memory of the process, measured around each clip. In the clip table these columns come before the retry columns, because `_finished_clips` reads the last column to find a line cut short. `_add_missing_columns` (`loop.py`) gives a progress file the columns added since it was written (`ADDED_COLUMNS`).
+- `analysis/usage.py` — the wall time, CPU time and peak memory of the process, measured around each clip. In the clip table these columns come before the retry columns, because `_finished_clips` reads the last column to find a line cut short. `_add_missing_columns` (`loop.py`) gives a progress file, and the two logs, the columns added since they were written (`ADDED_COLUMNS`, `ADDED_TO_DECISIONS`, `ADDED_TO_HINTS`).
 - `analysis/costs.py` — the cost table, from the clip tables and `prices:` in `invoke.yaml`. **A price is never typed from memory:** it is read from the vendor's page, with the date and the source written beside it.
 - `analysis/confidence.py`, `analysis/frame_probe.py` — the confidence tables and the frame probe. A run saves no frame: the probe replays the `.bk2` files of the clips it picks.
 - **A `--smoke` run uses the made-up game and stub models and writes to `output_data/smoke/`.** Nothing measured there is a result. Real runs write their tables to `output_data/tables/<experiment>/<subject>/` (`--experiment` and `--subject`, defaults in `invoke.yaml`) and everything large to the dataset of the experiment; the tables of two subjects never mix, and the trigger threshold is read from the tables of the same subject and experiment.
@@ -79,7 +83,7 @@ uv run pytest                 # unit tests
 
 **Fetching:** `fetch-mariha` clones MariHA's code at the commit given under `files:` in `invoke.yaml` (or links a checkout with `--source`); `fetch-mario-data` links the restricted Mario data with `--source` and never downloads it. The umbrella `fetch` routes `--mariha-source` and `--mario-data-source` to them. See **Data** below.
 
-- `invoke.yaml` — paths, the MariHA pin, the current experiment, the datasets and their remotes, and every setting of the experiment (models, clips, frames, trigger, retry, prices, frame probe, replays)
+- `invoke.yaml` — paths, the MariHA pin, the current experiment, the datasets and their remotes, and every setting of the experiment (models, clips, frames, triggers, retry, prices, probes, forecast, replays)
 - `tasks.py` — the invoke tasks; the logic is in `analysis/`
 - `source_data/CONTENT.md` and `output_data/CONTENT.md` — authoritative docs for what each data folder contains; update these when data assets change, do not duplicate their content elsewhere
 - `.claude/skills/` — each skill exists as a directory (the source you edit) and as a `.zip`. **Re-zip after editing a skill:** `cd .claude/skills && zip -qr <name>.zip <name> -x '*/.*'`

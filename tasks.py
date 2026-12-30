@@ -13,8 +13,10 @@ S1_TABLES = ["s1_clips.csv"]
 CONFIDENCE_TABLES = ["s1_confidence_by_outcome.csv", "s1_confidence_quantiles.csv"]
 S1S2_TABLES = ["s1s2_clips.csv"]
 FRAME_PROBE_TABLES = ["frame_probe.csv"]
+HINT_PROBE_TABLES = ["hint_probe.csv", "hint_probe_summary.csv"]
+FORECAST_TABLES = ["s2_forecast.csv"]
 # Tables computed from the clips of a condition: stale as soon as its clip table is.
-TABLES_FROM_CLIPS = {"s1": [*CONFIDENCE_TABLES, "s1_replay_check.csv"],
+TABLES_FROM_CLIPS = {"s1": [*CONFIDENCE_TABLES, *FORECAST_TABLES, "s1_replay_check.csv"],
                      "s1s2": ["s1s2_replay_check.csv"]}
 COSTS_TABLES = ["costs.csv"]
 LIMITS_TABLES = ["scene_limits.csv"]
@@ -223,7 +225,7 @@ def make_systems(c, smoke, with_system2):
     return system1, system2
 
 
-def play_condition(c, condition, smoke, max_clips, subject=None, confidence_trigger=None,
+def play_condition(c, condition, smoke, max_clips, subject=None, triggers=None,
                    experiment=None):
     """Play the clips for one condition and write its logs and its clip table.
 
@@ -269,7 +271,7 @@ def play_condition(c, condition, smoke, max_clips, subject=None, confidence_trig
         for name in (clips_path.name, *TABLES_FROM_CLIPS[condition]):
             remove(clips_path.with_name(name))
     try:
-        play(env, system1, system2, confidence_trigger, settings,
+        play(env, system1, system2, triggers, settings,
              decisions_path=logs / f"{condition}_decisions.csv",
              hints_path=logs / f"{condition}_hints.csv",
              clips_path=clips_path)
@@ -309,6 +311,44 @@ def remove_condition(c, condition, subject=None, experiment=None):
     smoke_logs = logs_root(c, condition, smoke=True)
     for kind in ("decisions", "hints", "clips_progress"):
         remove(smoke_logs / f"{condition}_{kind}.csv")
+
+
+def threshold_of(c, smoke=False, subject=None, experiment=None):
+    """The confidence threshold: invoke.yaml, or the quantile of the same subject and
+    experiment."""
+    from analysis.confidence import threshold_at
+
+    settings = c.config.get("trigger")
+    if settings["threshold"] is not None:
+        return settings["threshold"]
+    quantiles = tables_root(c, smoke, subject, experiment) / CONFIDENCE_TABLES[1]
+    if not quantiles.is_file():
+        raise FileNotFoundError(
+            f"{quantiles} is missing: run `invoke run-confidence` first, or set "
+            "`trigger: threshold:` in invoke.yaml.")
+    return threshold_at(quantiles, settings["quantile"])
+
+
+def s1_decisions(c, smoke=False, subject=None, experiment=None):
+    """The decision log of System 1 alone."""
+    import pandas as pd
+
+    return pd.read_csv(
+        log_file(logs_root(c, "s1", smoke, subject, experiment) / "s1_decisions.csv",
+                 experiment_of(c, experiment), "run-s1"), dtype={"clip_code": str})
+
+
+def replay_of(c, decisions, smoke=False, subject=None, experiment=None):
+    """A function giving the frames of a clip that System 1 played, from its recording."""
+    from analysis.frame_probe import recorded_frames, toy_frames
+    from analysis.recordings import unpack_gamelogs
+
+    if smoke:
+        return toy_frames(make_env(c, smoke, None), decisions)
+    folder = existing_condition_root(c, "s1", experiment)
+    unpack_gamelogs(folder / subject_of(c, subject))
+    return recorded_frames(
+        folder, decisions, Path(c.config.get("files")["mario_data"]["output_file"]) / "mario")
 
 
 SMOKE_HELP = "Made-up game and stub models, written to output_data/smoke/."
@@ -509,7 +549,8 @@ def run_confidence(c, smoke=False, subject=None, experiment=None):
             "experiment": EXPERIMENT_HELP})
 def run_s1s2(c, smoke=False, max_clips=None, subject=None, experiment=None):
     """
-    Baseline 2: System 1 plays, and System 2 writes a hint when confidence is low.
+    Baseline 2: System 1 plays, and System 2 writes a hint when confidence is low or
+    when Mario is stuck (`trigger:` in invoke.yaml).
 
     The game is paused during every call. The threshold comes from invoke.yaml, or
     from the confidence quantiles of run-confidence for the same subject and experiment.
@@ -517,21 +558,13 @@ def run_s1s2(c, smoke=False, max_clips=None, subject=None, experiment=None):
     same command resumes a run that was stopped. Skipped when s1s2_clips.csv holds every
     clip asked for; a stale one is removed.
     """
-    from analysis.confidence import threshold_at
-    from analysis.trigger import ConfidenceTrigger
+    from analysis.trigger import make_triggers
 
     settings = c.config.get("trigger")
-    threshold = settings["threshold"]
-    if threshold is None:
-        quantiles = tables_root(c, smoke, subject, experiment) / CONFIDENCE_TABLES[1]
-        if not quantiles.is_file():
-            raise FileNotFoundError(
-                f"{quantiles} is missing: run `invoke run-confidence` first, or set "
-                "`trigger: threshold:` in invoke.yaml.")
-        threshold = threshold_at(quantiles, settings["quantile"])
-    print(f"🎚️  Confidence threshold: {threshold:.3f}")
+    threshold = threshold_of(c, smoke, subject, experiment)
+    print(f"🎚️  Confidence threshold: {threshold:.3f}; stuck: {settings['stuck'] or 'off'}")
     play_condition(c, "s1s2", smoke, max_clips, subject,
-                   ConfidenceTrigger(threshold, settings["refractory"]), experiment)
+                   make_triggers(threshold, settings["refractory"], settings["stuck"]), experiment)
 
 
 @task(help={"smoke": SMOKE_HELP, "subject": SUBJECT_HELP, "experiment": EXPERIMENT_HELP})
@@ -563,29 +596,87 @@ def run_frame_probe(c, smoke=False, subject=None, experiment=None):
     The frames come from a replay of the recordings. Not part of `run`: it is a probe made
     before the pilot, and it costs calls.
     """
-    import pandas as pd
-
-    from analysis.frame_probe import frames_at, pick, probe, recorded_frames, toy_frames
-    from analysis.recordings import unpack_gamelogs
+    from analysis.frame_probe import frames_at, pick, probe
 
     output = tables_root(c, smoke, subject, experiment) / FRAME_PROBE_TABLES[0]
     if output.is_file():
         print(f"🫧 Skipping frame probe ({output} exists)")
         return
-    decisions = pd.read_csv(
-        log_file(logs_root(c, "s1", smoke, subject, experiment) / "s1_decisions.csv",
-                 experiment_of(c, experiment), "run-s1"), dtype={"clip_code": str})
-    if smoke:
-        replay = toy_frames(make_env(c, smoke, None), decisions)
-    else:
-        folder = existing_condition_root(c, "s1", experiment)
-        unpack_gamelogs(folder / subject_of(c, subject))
-        replay = recorded_frames(
-            folder, decisions, Path(c.config.get("files")["mario_data"]["output_file"]) / "mario")
+    decisions = s1_decisions(c, smoke, subject, experiment)
+    replay = replay_of(c, decisions, smoke, subject, experiment)
     settings = c.config.get("frame_probe")
     frames = frames_at(pick(decisions, settings["every"], settings["max_frames"]), replay)
     system1, _ = make_systems(c, smoke, with_system2=False)
     probe(system1, frames, settings["downscales"], output)
+    print(f"✅ {output}")
+
+
+@task(help={"smoke": SMOKE_HELP, "subject": SUBJECT_HELP, "experiment": EXPERIMENT_HELP})
+def run_hint_probe(c, smoke=False, subject=None, experiment=None):
+    """
+    Does System 1 follow a hint in words? Sends moments of the clips of run-s1 to System 1,
+    without a hint and with each hint of analysis/prompts.py.
+
+    The frames come from a replay of the recordings. Not part of `run`: it costs calls to
+    System 1, and none to System 2.
+    """
+    from analysis.frame_probe import histories_at, pick
+    from analysis.hint_probe import probe, write_tables
+
+    outputs = [tables_root(c, smoke, subject, experiment) / name for name in HINT_PROBE_TABLES]
+    if all(path.is_file() for path in outputs):
+        print(f"🫧 Skipping hint probe ({outputs[0]} exists)")
+        return
+    decisions = s1_decisions(c, smoke, subject, experiment)
+    settings, s1 = c.config.get("hint_probe"), c.config.get("system1")
+    histories = histories_at(pick(decisions, settings["every"], settings["max_frames"]),
+                             replay_of(c, decisions, smoke, subject, experiment), s1["n_frames"])
+    system1, _ = make_systems(c, smoke, with_system2=False)
+    summary = write_tables(probe(system1, histories, s1["downscale"]), *outputs)
+    print(summary.round(3).to_string(index=False))
+    print(f"✅ {outputs[0]} and {outputs[1]}")
+
+
+@task(help={"smoke": SMOKE_HELP, "subject": SUBJECT_HELP, "experiment": EXPERIMENT_HELP})
+def run_s2_forecast(c, smoke=False, subject=None, experiment=None):
+    """
+    How often would System 2 be called, and for how many dollars? Replays the triggers of
+    invoke.yaml over the decision log of run-s1.
+
+    Not part of `run`. No paid call: the input tokens come from the free token-counting
+    endpoint of the Claude API, and the output tokens are assumed (`forecast:` in
+    invoke.yaml). Reads the confidence quantiles of run-confidence.
+    """
+    from analysis.forecast import forecast_table, input_tokens_per_call, scenarios, simulate
+    from analysis.frame_probe import histories_at
+    from analysis.system2 import make_system2
+
+    output = tables_root(c, smoke, subject, experiment) / FORECAST_TABLES[0]
+    if output.is_file():
+        print(f"🫧 Skipping forecast ({output} exists)")
+        return
+    trigger, settings = c.config.get("trigger"), c.config.get("forecast")
+    s1, s2, retry = c.config.get("system1"), c.config.get("system2"), c.config.get("retry")
+    decisions = s1_decisions(c, smoke, subject, experiment)
+    simulated = {name: simulate(decisions, triggers) for name, triggers in scenarios(
+        threshold_of(c, smoke, subject, experiment), trigger["refractory"],
+        trigger["stuck"]).items()}
+    system2 = make_system2("stub" if smoke else s2["kind"], s2["model"], s2["effort"],
+                           s2["max_tokens"], retry["max_wait_s"], retry["patience_s"])
+    replay = replay_of(c, decisions, smoke, subject, experiment)
+    tokens = {
+        "s2_input": input_tokens_per_call(
+            system2, list(simulated.values())[-1], decisions,
+            lambda places: histories_at(places, replay, s2["n_frames"]),
+            s2["downscale"], settings["max_requests"]),
+        "s2_output": settings["s2_output_tokens"],
+        "s1_input": decisions["s1_input_tokens"].mean(),
+    }
+    table = forecast_table(decisions, simulated, "stub" if smoke else s1["model"],
+                           system2.name, tokens, c.config.get("prices"))
+    table.to_csv(output, index=False)
+    print(table[["triggers", "outcome", "clips", "clips_with_call", "calls",
+                 "calls_per_decision", "dollars"]].round(4).to_string(index=False))
     print(f"✅ {output}")
 
 
@@ -708,6 +799,8 @@ def run_smoke(c):
     run_blind(c, smoke=True)
     run_s1(c, smoke=True)
     run_confidence(c, smoke=True)
+    run_s2_forecast(c, smoke=True)
+    run_hint_probe(c, smoke=True)
     run_s1s2(c, smoke=True)
     run_frame_probe(c, smoke=True)
     run_costs(c, smoke=True)
@@ -818,6 +911,22 @@ def clean_frame_probe(c, subject=None, experiment=None):
 
 
 @task(help=CLEAN_HELP)
+def clean_hint_probe(c, subject=None, experiment=None):
+    """
+    Remove the tables of run-hint-probe.
+    """
+    remove_tables(c, HINT_PROBE_TABLES, subject, experiment)
+
+
+@task(help=CLEAN_HELP)
+def clean_s2_forecast(c, subject=None, experiment=None):
+    """
+    Remove the table of run-s2-forecast.
+    """
+    remove_tables(c, FORECAST_TABLES, subject, experiment)
+
+
+@task(help=CLEAN_HELP)
 def clean_costs(c, subject=None, experiment=None):
     """
     Remove the cost table of run-costs.
@@ -840,6 +949,8 @@ def clean(c, subject=None, experiment=None):
     clean_confidence(c, subject, experiment)
     clean_s1s2(c, subject, experiment)
     clean_frame_probe(c, subject, experiment)
+    clean_hint_probe(c, subject, experiment)
+    clean_s2_forecast(c, subject, experiment)
     clean_costs(c, subject, experiment)
     for condition in ("s1", "s1s2"):
         clean_replay_check(c, condition, subject, experiment)

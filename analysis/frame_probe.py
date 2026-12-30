@@ -77,6 +77,19 @@ def frames_at(picked, replay):
     return [(f"{code}_{step:05d}", found[code, step]) for code, step in picked]
 
 
+def histories_at(picked, replay, n_frames):
+    """The last `n_frames` frames seen at each (clip, step), oldest first: what the game sends.
+
+    Fewer at the start of a clip, where there are no earlier frames.
+    """
+    wanted = {(code, step): [(code, s) for s in range(max(0, step - n_frames + 1), step + 1)]
+              for code, step in picked}
+    every = list(dict.fromkeys(place for places in wanted.values() for place in places))
+    found = dict(zip(every, (frame for _, frame in frames_at(every, replay))))
+    return [(f"{code}_{step:05d}", [found[place] for place in wanted[code, step]])
+            for code, step in picked]
+
+
 def probe(system1, named_frames, factors, output_path):
     rows = []
     for name, frame in named_frames:

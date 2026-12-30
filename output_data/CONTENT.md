@@ -44,6 +44,22 @@ these tables from a clone it never runs.
   rewritten at every call.
 - `frame_probe.csv` — decisions of System 1, at several downscale factors, on frames replayed
   from the recordings of `run-s1`, compared with the first factor. Written by `run-frame-probe`.
+- `hint_probe.csv` — decisions of System 1 without and with a hint, on what it saw at some
+  moments of the clips of `run-s1`: one row per moment and hint, with the action the hint
+  asks for (`target`, empty for a text that asks for none), the probability of that action
+  without and with the hint, the winning action of each, and how far the probabilities
+  moved (`total_variation`, from 0 to 1). The call without a hint is made once per moment
+  and repeated on its rows. Written by `run-hint-probe`.
+- `hint_probe_summary.csv` — the same, one row per hint: means, and the shares of moments
+  where the target rises, where it wins, and where the winning action changes. Written by
+  `run-hint-probe`.
+- `s2_forecast.csv` — how often System 2 would have been called on the decisions of
+  System 1 alone: for each trigger alone and for both, one row per clip outcome and a total
+  (`all`), with the calls, the clips with a call and the calls per decision. The dollars are
+  those the hints add (`s2_dollars`, and `s1_dollars` for the second decision of System 1 at
+  each hint). `s2_input_tokens_per_call` is counted by the API on a few real requests;
+  `s2_output_tokens_per_call_assumed` is an assumption, not a measure. Written by
+  `run-s2-forecast`.
 - `s1_replay_check.csv`, `s1s2_replay_check.csv`, and one per blind try that was
   replayed (`blindhuman0_replay_check.csv`) — one row per clip: the clip table
   against the replay of the clip's recording. `replayed` (a replay exists),
@@ -94,7 +110,9 @@ the clips:
   (`ScoreGained` to `X_Traveled`) come from the replay and are `n/a` before
   `run-replays`. Written by `run-s1`, `run-s1s2` and `run-blind`, and again by `run-replays`.
 - `<subject>/logs/` — one row per decision (`s1_decisions.csv`, `s1s2_decisions.csv`),
-  one row per hint (`s1_hints.csv`, `s1s2_hints.csv`, with the text of each hint), one
+  one row per hint (`s1_hints.csv`, `s1s2_hints.csv`, with the text of each hint; `trigger` says what
+  called, `confidence`, `stuck` or `both`, in the hints and in the decisions, and is empty
+  in the rows written before the stuck trigger), one
   row per clip played so far (`s1_clips_progress.csv`, `s1s2_clips_progress.csv`: what a
   stopped run resumes from). The blind players leave no log.
 

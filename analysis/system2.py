@@ -21,7 +21,10 @@ class StubSystem2:
 
     name = "stub"
 
-    def advise(self, frames_png, probabilities):
+    def count_input_tokens(self, frames_png, probabilities, stuck=False):
+        return 0
+
+    def advise(self, frames_png, probabilities, stuck=False):
         return Advice("Keep running right and jump over what is in the way.", 0.0, 0, 0, "stub")
 
 
@@ -46,21 +49,31 @@ class ClaudeSystem2:
         self._max_tokens = max_tokens
         self._client = anthropic.Anthropic()
 
-    def advise(self, frames_png, probabilities):
+    def _request(self, frames_png, probabilities, stuck):
+        """What is sent, for a call and for its token count alike."""
         content = [
             {"type": "image", "source": {
                 "type": "base64", "media_type": "image/png",
                 "data": base64.standard_b64encode(png).decode("ascii")}}
             for png in frames_png
         ]
-        content.append({"type": "text", "text": prompts.system2_user_text(probabilities)})
+        content.append({"type": "text", "text": prompts.system2_user_text(probabilities, stuck)})
+        # `thinking` is left out: Sonnet and Opus 5.6 always think, and `effort` sets how
+        # much. The thinking is billed as output tokens.
+        return {"model": self.name, "system": prompts.SYSTEM2_SYSTEM,
+                "output_config": {"effort": self._effort},
+                "messages": [{"role": "user", "content": content}]}
+
+    def count_input_tokens(self, frames_png, probabilities, stuck=False):
+        """The input tokens of a call, from the token-counting endpoint: free, an estimate."""
+        request = self._request(frames_png, probabilities, stuck)
+        return self.patience.call(
+            lambda: self._client.messages.count_tokens(**request))[0].input_tokens
+
+    def advise(self, frames_png, probabilities, stuck=False):
+        request = self._request(frames_png, probabilities, stuck)
         response, latency = self.patience.call(lambda: self._client.messages.create(
-            model=self.name,
-            max_tokens=self._max_tokens,
-            system=prompts.SYSTEM2_SYSTEM,
-            output_config={"effort": self._effort},
-            messages=[{"role": "user", "content": content}],
-        ))
+            max_tokens=self._max_tokens, **request))
         text = ""
         if response.stop_reason == "end_turn":
             text = " ".join(b.text for b in response.content if b.type == "text").strip()

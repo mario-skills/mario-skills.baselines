@@ -8,6 +8,6 @@ smoke/
 *.png
 
 # Tracked on purpose: the small tables under tables/ (one row per clip, the confidence
-# tables, the costs, the frame probe, the replay checks), PROVENANCE.json, and the
+# tables, the costs, the probes, the forecast, the replay checks), PROVENANCE.json, and the
 # commit of each experiment's dataset. The paper hub reads
 # them from a clone of this repository that it never runs.

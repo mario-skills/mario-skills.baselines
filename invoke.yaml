@@ -170,7 +170,9 @@ prices:
     read: 2026-12-24
     source: https://platform.claude.com/docs/en/about-claude/pricing
 
-# The confidence trigger. With `threshold: null`, the threshold is the `quantile` of
+# When System 2 is called: two triggers under one refractory period.
+#
+# Low confidence of System 1 (handbook decision 0018). With `threshold: null`, the threshold is the `quantile` of
 # the confidence of System 1 alone, read from s1_confidence_quantiles.csv of the same
 # subject and experiment.
 trigger:
@@ -178,6 +180,12 @@ trigger:
   quantile: 0.1
   # Decisions during which the trigger cannot fire again (15 is about one second).
   refractory: 15
+  # Mario is stuck (handbook decision 0026): he advanced by less than `min_pixels` over the
+  # last `window` decisions (30 is about 2 seconds, which analysis/prompts.py says in words).
+  # `stuck: null` turns it off: the baseline of 0018.
+  stuck:
+    window: 30
+    min_pixels: 8
 
 # The frame probe: downscale factors compared (the first is the reference), and the frames
 # sent at each: one decision in `every`, then `max_frames` of them spread evenly. They are
@@ -186,6 +194,20 @@ frame_probe:
   every: 30
   downscales: [1, 2, 3, 4]
   max_frames: 40
+
+# The hint probe: the moments sent to System 1 without and with each hint of
+# analysis/prompts.py, picked like those of the frame probe.
+hint_probe:
+  every: 30
+  max_frames: 40
+
+# The forecast of the calls to System 2. Its input tokens are counted by the API (free) on
+# `max_requests` real requests. Its output tokens (the hint, and the thinking before it)
+# cannot be known without a paid call: `s2_output_tokens` is an ASSUMPTION per call, to be
+# replaced by the value measured in the first clips of `run-s1s2`.
+forecast:
+  s2_output_tokens: 300
+  max_requests: 5
 
 # `invoke verify` settings. See CLAUDE.md, "Verification".
 verify:

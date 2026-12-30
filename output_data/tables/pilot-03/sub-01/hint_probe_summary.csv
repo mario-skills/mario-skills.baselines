@@ -1,0 +1,6 @@
+hint,target,frames,mean_p_target_without,mean_p_target_with,share_target_rises,share_target_wins_without,share_target_wins_with,share_action_changes,mean_total_variation
+Jump straight up.,jump,40,0.03918745330301571,0.46859896849304467,1.0,0.0,0.725,0.875,0.4791810726934468
+Run left.,left_run,40,0.012547165968810087,0.4083557202057532,1.0,0.0,0.775,0.875,0.5071972625023268
+"Stand still, press nothing.",noop,40,0.14200121137494764,0.6103566626958231,1.0,0.075,1.0,0.925,0.4892403196039618
+Run right and jump.,right_run_jump,40,0.1324319897597454,0.38573200646040046,1.0,0.075,0.75,0.7,0.30964855636670996
+Stay focused.,,40,,,,,,0.1,0.07324075088932995
