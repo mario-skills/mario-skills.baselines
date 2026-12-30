@@ -1,4 +1,6 @@
-"""When System 2 is called: low confidence of System 1."""
+"""When System 2 is called: low confidence of System 1, or a player that is stuck."""
+
+from collections import deque
 
 import numpy as np
 
@@ -16,21 +18,74 @@ def entropy(probabilities):
 
 
 class ConfidenceTrigger:
-    """Fires when confidence is below `threshold`, at most once per `refractory` decisions."""
+    """Wants a call when the confidence of System 1 is below `threshold`."""
 
-    def __init__(self, threshold, refractory):
+    def __init__(self, threshold):
         self.threshold = threshold
+
+    def wants(self, value):
+        return value < self.threshold
+
+
+class StuckTrigger:
+    """Wants a call when Mario advanced by less than `min_pixels` over `window` decisions.
+
+    The position is read from the state of the game, not from the frames: privileged
+    information, used only to decide when to call and never shown to a model as a number
+    (handbook decision 0026).
+    """
+
+    def __init__(self, window, min_pixels):
+        self.min_pixels = min_pixels
+        self._positions = deque(maxlen=window + 1)
+
+    def reset(self):
+        self._positions.clear()
+
+    def observe(self, x_pos):
+        """The position after a decision was played."""
+        self._positions.append(x_pos)
+
+    def wants(self):
+        return (len(self._positions) == self._positions.maxlen
+                and self._positions[-1] - self._positions[0] < self.min_pixels)
+
+
+class Triggers:
+    """Both triggers under one refractory period: at most one call per `refractory` decisions.
+
+    `fire` returns the name of what fired, `confidence`, `stuck` or `both`, or an empty
+    string. Without `stuck`, only the confidence calls: the baseline of decision 0018.
+    """
+
+    def __init__(self, low_confidence, refractory, stuck=None):
+        self.low_confidence = low_confidence
         self.refractory = refractory
+        self.stuck = stuck
         self.reset()
 
     def reset(self):
-        """Forget the last firing: called at the start of each clip."""
+        """Forget the last firing and the positions: called at the start of each clip."""
         self._last = None
+        if self.stuck is not None:
+            self.stuck.reset()
+
+    def observe(self, x_pos):
+        if self.stuck is not None:
+            self.stuck.observe(x_pos)
 
     def fire(self, value, step):
-        if value >= self.threshold:
-            return False
+        low = self.low_confidence is not None and self.low_confidence.wants(value)
+        stuck = self.stuck is not None and self.stuck.wants()
+        if not (low or stuck):
+            return ""
         if self._last is not None and step - self._last <= self.refractory:
-            return False
+            return ""
         self._last = step
-        return True
+        return "both" if low and stuck else "stuck" if stuck else "confidence"
+
+
+def make_triggers(threshold, refractory, stuck=None):
+    """The triggers from the settings of invoke.yaml; `stuck` is None or its two settings."""
+    return Triggers(None if threshold is None else ConfidenceTrigger(threshold), refractory,
+                    StuckTrigger(stuck["window"], stuck["min_pixels"]) if stuck else None)

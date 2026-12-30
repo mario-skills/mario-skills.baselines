@@ -9,9 +9,11 @@ Two baselines play the same clips of human play, one decision every 4 frames:
 
 1. **System 1 alone.** Gemini Decision 2 answers one multiple-choice question whose
    options are MariHA's nine actions, and the most probable action is played.
-2. **System 1 with System 2.** The same, and when the confidence of System 1 is low a
-   Claude model looks at the recent frames and writes a short hint in words, which is
-   added to the input of System 1. The game is paused during every call.
+2. **System 1 with System 2.** The same, and when the confidence of System 1 is low, or
+   when Mario has not advanced for about 2 seconds, a Claude model looks at the recent
+   frames and writes a short hint in words, which is added to the input of System 1. The
+   game is paused during every call. `trigger: stuck: null` in `invoke.yaml` turns the
+   second trigger off (handbook decisions 0018 and 0026).
 
 The code is throw-away: small, modular and specific to this task. It is built on
 [`invoke`](https://www.pyinvoke.org/) and [`airoh`](https://pypi.org/project/airoh/).
@@ -81,8 +83,21 @@ The tables of each subject have their own folder,
 `invoke.yaml`, use `invoke clean-{name}` for one step or `invoke run --force` for all of
 them.
 
-The models, the clips, the frames sent, the trigger, the retry, the prices and the frame
-probe are set in `invoke.yaml`. Every word sent to a model is in `analysis/prompts.py`.
+The models, the clips, the frames sent, the triggers, the retry, the prices, the forecast
+and the probes are set in `invoke.yaml`. Every word sent to a model is in `analysis/prompts.py`.
+
+### Before paying for System 2
+
+```bash
+uv run invoke run-s2-forecast     # calls and dollars, from the log of run-s1: no paid call
+uv run invoke run-hint-probe      # does System 1 follow a hint? System 1 only, a few cents
+uv run invoke run-s1s2 --max-clips 3
+```
+
+The forecast replays the triggers over the decisions of System 1 alone. Its input tokens
+are counted by the Claude API; its output tokens are an assumption
+(`forecast: s2_output_tokens`), to be replaced by the value measured on the first clips.
+Once hints change the play, the real counts will differ.
 
 ## Recordings
 
@@ -210,9 +225,11 @@ uv run invoke run-costs --subject sub-01                   # any time, from anot
 | `run-blind` | The controls: players that never look at the game, for an experiment with `blind_tries:`. Calls nothing. Records every attempt, without a video, and saves the dataset. `--smoke`, `--subject`, `--experiment`. |
 | `run-s1` | Baseline 1: System 1 alone. Records every clip in the dataset of the experiment, with its logs, and saves it. Resumes a stopped run. `--smoke`, `--max-clips`, `--subject`, `--experiment`. |
 | `run-confidence` | Confidence of System 1 alone against the outcome of clips, and its quantiles. `--smoke`, `--subject`, `--experiment`. |
-| `run-s1s2` | Baseline 2: System 1 with hints of System 2 on low confidence. Records and saves like `run-s1`. Resumes a stopped run. `--smoke`, `--max-clips`, `--subject`, `--experiment`. |
+| `run-s1s2` | Baseline 2: System 1 with hints of System 2 on low confidence or when Mario is stuck. Records and saves like `run-s1`. Resumes a stopped run. `--smoke`, `--max-clips`, `--subject`, `--experiment`. |
 | `run-costs` | Calls, tokens, dollars, hours, CPU and peak memory by condition and model, from the clip tables and the prices of `invoke.yaml`. Calls nothing; rewritten every time. `--smoke`, `--subject`, `--experiment`. |
 | `run-frame-probe` | Decisions of System 1 at several downscale factors, on frames replayed from the recordings of `run-s1`. Not part of `run`. `--smoke`, `--subject`, `--experiment`. |
+| `run-hint-probe` | Whether System 1 follows a hint in words: its decisions without and with five hints, on frames replayed from the recordings of `run-s1`. Not part of `run`; calls System 1 only. `--smoke`, `--subject`, `--experiment`. |
+| `run-s2-forecast` | How often each trigger would call System 2, and the dollars, from the decision log of `run-s1`. Not part of `run`; no paid call. `--smoke`, `--subject`, `--experiment`. |
 | `run-replays` | Replays the recordings of one subject with `generate_replays.py` of `mario.scenes`: a video, a summary and the game variables next to each loose `.bk2`, kept on this machine; fills the events tables; saves the dataset. Not part of `run`. `--condition`, `--subject`, `--experiment`, `--jobs`. |
 | `run-replay-check` | Compares each replay with the clip table (frames, death, distance) in `<condition>_replay_check.csv`. Not part of `run`. `--condition`, `--subject`, `--experiment`. |
 | `create-output-dataset` | From airoh: creates the dataset of an experiment (`--name`), registers it here and creates its remotes. Safe to repeat; pushes nothing. |
@@ -221,7 +238,7 @@ uv run invoke run-costs --subject sub-01                   # any time, from anot
 | `get-output-dataset` | From airoh: restores a dataset in a fresh clone (`--name`, `--content`). |
 | `run-smoke` | Every step on a made-up game with stub models, into `output_data/smoke/`. |
 | `verify` | Checks that code, config, data and docs agree. Run it before committing. |
-| `clean` | `clean-scene-limits`, `clean-blind`, `clean-s1`, `clean-confidence`, `clean-s1s2`, `clean-frame-probe`, `clean-costs` and `clean-replay-check`, for one subject (`--subject`) in one experiment (`--experiment`, on every `clean-` task below that removes computed outputs). |
+| `clean` | `clean-scene-limits`, `clean-blind`, `clean-s1`, `clean-confidence`, `clean-s1s2`, `clean-frame-probe`, `clean-hint-probe`, `clean-s2-forecast`, `clean-costs` and `clean-replay-check`, for one subject (`--subject`) in one experiment (`--experiment`, on every `clean-` task below that removes computed outputs). |
 | `clean-s1` | Removes the outputs of `run-s1`: its table, and the subject's folder of `cond-s1/` in the dataset, logs included. |
 | `clean-scene-limits` | Removes the output of `run-scene-limits`. |
 | `clean-blind` | Removes the outputs of `run-blind`. |
@@ -230,6 +247,8 @@ uv run invoke run-costs --subject sub-01                   # any time, from anot
 | `clean-replays` | Removes the videos, summaries and game variables of one subject; the recordings stay. `--condition`. |
 | `clean-replay-check` | Removes the table of `run-replay-check`. `--condition`. |
 | `clean-frame-probe` | Removes the output of `run-frame-probe`. |
+| `clean-hint-probe` | Removes the outputs of `run-hint-probe`. |
+| `clean-s2-forecast` | Removes the output of `run-s2-forecast`. |
 | `clean-costs` | Removes the output of `run-costs`. |
 | `clean-source` | `clean-mariha` and `clean-mario-data`. Never called by `clean`. |
 | `clean-mariha` | Removes the MariHA checkout or link. |
@@ -247,6 +266,6 @@ See `source_data/CONTENT.md` for the inputs and who can get them, and
 The loop, the tables and the smoke test run with stub models. System 1 has answered
 calls through Vertex AI (handbook run entry of 2026-12-23) and has played the clips of
 one session of sub-01 in `pilot-02`, recorded one file per clip (run entries of
-2026-12-29). No run of System 1 has used the packed recordings yet. **System 2 has not been called**: the Claude client is
-written from the documentation and is untested. The runs are logged in the handbook,
+2026-12-29). No run of System 1 has used the packed recordings yet. **System 2 has not written a hint yet**: its
+request has only been sent to the free token-counting endpoint. The runs are logged in the handbook,
 not here.

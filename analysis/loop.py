@@ -28,12 +28,12 @@ class Settings:
     system2_downscale: int
 
 
-def play_clip(env, clip, system1, system2, confidence_trigger, settings):
+def play_clip(env, clip, system1, system2, triggers, settings):
     """Play one clip. Returns (decision rows, hint rows)."""
     frame = env.reset(clip)
     recent = deque([frame], maxlen=max(settings.system1_n_frames, settings.system2_n_frames))
-    if confidence_trigger is not None:
-        confidence_trigger.reset()
+    if triggers is not None:
+        triggers.reset()
     hint, hint_id, rows, hints, done, step = None, 0, [], [], False, 0
     while not done:
         history = list(recent)
@@ -41,16 +41,18 @@ def play_clip(env, clip, system1, system2, confidence_trigger, settings):
             frames.encode(history[-settings.system1_n_frames:], settings.system1_downscale),
             hint)
         row = _decision_row(clip, settings.condition, step, decision, called_with_hint=hint_id)
-        if system2 is not None and confidence_trigger.fire(row["confidence"], step):
+        fired = triggers.fire(row["confidence"], step) if system2 is not None else ""
+        if fired:
             advice = system2.advise(
                 frames.encode(history[-settings.system2_n_frames:], settings.system2_downscale),
-                decision.probabilities)
+                decision.probabilities, stuck=fired in ("stuck", "both"))
             hint_id += 1
             hint = advice.text or hint  # an empty answer keeps the previous hint
             hints.append({
                 "condition": settings.condition, "clip_code": clip.clip_code, "step": step,
-                "hint_id": hint_id, "hint": advice.text, "stop_reason": advice.stop_reason,
-                "latency_s": advice.latency_s, "input_tokens": advice.input_tokens,
+                "trigger": fired, "hint_id": hint_id, "hint": advice.text,
+                "stop_reason": advice.stop_reason, "latency_s": advice.latency_s,
+                "input_tokens": advice.input_tokens,
                 "output_tokens": advice.output_tokens,
             })
             # System 1 decides again with the new hint, on the same frames.
@@ -59,11 +61,14 @@ def play_clip(env, clip, system1, system2, confidence_trigger, settings):
                 hint)
             first = row
             row = _decision_row(clip, settings.condition, step, decision, called_with_hint=hint_id)
-            row.update(triggered=True, confidence_before_hint=first["confidence"],
+            row.update(triggered=True, trigger=fired,
+                       confidence_before_hint=first["confidence"],
                        s1_latency_s=row["s1_latency_s"] + first["s1_latency_s"],
                        s1_input_tokens=row["s1_input_tokens"] + first["s1_input_tokens"])
         frame, reward, done, info = env.step(row["action"])
         recent.append(frame)
+        if triggers is not None:
+            triggers.observe(info["x_pos"])
         row.update(reward=reward, x_pos=info["x_pos"])
         rows.append(row)
         step += 1
@@ -78,9 +83,9 @@ def _decision_row(clip, condition, step, decision, called_with_hint):
         "condition": condition, "subject": clip.subject, "run_id": clip.run_id,
         "clip_code": clip.clip_code, "scene_id": clip.scene_id, "step": step,
         "action": int(np.argmax(p)), "confidence": trigger.confidence(p),
-        "entropy": trigger.entropy(p), "triggered": False, "confidence_before_hint": np.nan,
-        "hint_id": called_with_hint, "s1_latency_s": decision.latency_s,
-        "s1_input_tokens": decision.input_tokens,
+        "entropy": trigger.entropy(p), "triggered": False, "trigger": "",
+        "confidence_before_hint": np.nan, "hint_id": called_with_hint,
+        "s1_latency_s": decision.latency_s, "s1_input_tokens": decision.input_tokens,
     }
     row.update({f"p_{key}": float(value) for key, value in zip(prompts.ACTION_KEYS, p)})
     return row
@@ -115,8 +120,8 @@ def summarise_clip(clip, rows, hints, frames, settings, system1_name, system2_na
     }
 
 
-HINT_COLUMNS = ["condition", "clip_code", "step", "hint_id", "hint", "stop_reason",
-                "latency_s", "input_tokens", "output_tokens"]
+HINT_COLUMNS = ["condition", "clip_code", "step", "trigger", "hint_id", "hint",
+                "stop_reason", "latency_s", "input_tokens", "output_tokens"]
 
 
 def _retry_counters(system1, system2):
@@ -155,25 +160,28 @@ def _writable(path):
     copy.replace(path)
 
 
-# The columns added since the first runs, in their order, right before the retry columns.
+# The columns added since the first runs, in their order: to the progress file, right
+# before the retry columns, and to each log, right before the column named.
 ADDED_COLUMNS = ["human_frames", "frame_limit", "within_human_time", *usage.COLUMNS]
+ADDED_TO_DECISIONS = (["trigger"], "confidence_before_hint")
+ADDED_TO_HINTS = (["trigger"], "hint_id")
 
 
-def _add_missing_columns(progress_path):
-    """Give an older progress file the columns it lacks, empty for the clips it holds.
+def _add_missing_columns(table_path, added=ADDED_COLUMNS, before="s1_retries"):
+    """Give an older table the columns it lacks, empty for the rows it holds.
 
     Rows are added by position, not by name: without this, the new rows would be
     longer than the header. The values are kept as text, exactly as they were written.
     """
-    if not Path(progress_path).is_file():
+    if not Path(table_path).is_file():
         return
-    progress = pd.read_csv(progress_path, dtype=str, keep_default_na=False)
-    if all(name in progress.columns for name in ADDED_COLUMNS):
+    table = pd.read_csv(table_path, dtype=str, keep_default_na=False)
+    if all(name in table.columns for name in added):
         return
-    names = [name for name in progress.columns if name not in ADDED_COLUMNS]
-    position = names.index("s1_retries")
-    names[position:position] = ADDED_COLUMNS
-    progress.reindex(columns=names, fill_value="").to_csv(progress_path, index=False)
+    names = [name for name in table.columns if name not in added]
+    position = names.index(before)
+    names[position:position] = added
+    table.reindex(columns=names, fill_value="").to_csv(table_path, index=False)
 
 
 def _unrecorded(env, clips):
@@ -228,7 +236,7 @@ def is_fresh(clips_path, clips):
     return {clip.clip_code for clip in clips} <= played
 
 
-def play(env, system1, system2, confidence_trigger, settings, decisions_path, hints_path,
+def play(env, system1, system2, triggers, settings, decisions_path, hints_path,
          clips_path, progress_path=None):
     """Play every clip of `env` that is not played yet, saving after each clip.
 
@@ -247,14 +255,15 @@ def play(env, system1, system2, confidence_trigger, settings, decisions_path, hi
     finished = _finished_clips(progress_path, [decisions_path, hints_path],
                                _unrecorded(env, clips))
     _add_missing_columns(progress_path)
+    _add_missing_columns(decisions_path, *ADDED_TO_DECISIONS)
+    _add_missing_columns(hints_path, *ADDED_TO_HINTS)
     if finished:
         print(f"  resuming: {len(finished)} clip(s) already played")
     for index, clip in enumerate(clips):
         if clip.clip_code in finished:
             continue
         before, started = _retry_counters(system1, system2), usage.start()
-        rows, hints, frames = play_clip(env, clip, system1, system2, confidence_trigger,
-                                        settings)
+        rows, hints, frames = play_clip(env, clip, system1, system2, triggers, settings)
         used = usage.since(started)
         after = _retry_counters(system1, system2)
         summary = summarise_clip(

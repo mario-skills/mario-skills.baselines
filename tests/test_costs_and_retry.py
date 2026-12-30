@@ -9,7 +9,7 @@ from analysis.loop import Settings, play
 from analysis.retry import OutOfPatience, Patience
 from analysis.system1 import StubSystem1
 from analysis.system2 import StubSystem2
-from analysis.trigger import ConfidenceTrigger
+from analysis.trigger import make_triggers
 
 PRICES = {"fast": {"input_per_mtok": 0.5, "output_per_mtok": 0.0},
           "slow": {"input_per_mtok": 2.0, "output_per_mtok": 10.0}}
@@ -76,7 +76,7 @@ def test_unknown_model_has_no_price(tmp_path):
 def test_stub_run_costs_nothing(tmp_path):
     paths = [tmp_path / "logs" / "s1s2_decisions.csv", tmp_path / "logs" / "s1s2_hints.csv",
              tmp_path / "s1s2_clips.csv"]
-    play(ToyClips(n_clips=2), StubSystem1(seed=0), StubSystem2(), ConfidenceTrigger(0.6, 5),
+    play(ToyClips(n_clips=2), StubSystem1(seed=0), StubSystem2(), make_triggers(0.6, 5),
          Settings("s1s2", 2, 1, 2, 1), *paths)
     table = cost_table(tmp_path, logs_dirs(tmp_path), {})
     assert list(table["model"]) == ["stub", "stub"]

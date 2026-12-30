@@ -19,7 +19,7 @@ def dollars(input_tokens, output_tokens, price):
             + output_tokens * price["output_per_mtok"]) / 1e6
 
 
-def _price(model, prices):
+def price_of(model, prices):
     if model in FREE_MODELS:
         return {"input_per_mtok": 0.0, "output_per_mtok": 0.0}
     if model not in (prices or {}):
@@ -47,7 +47,7 @@ def _row(clips, finished, prefix, prices):
     model = clips[{"s1": "system1", "s2": "system2"}[prefix]].iloc[0]
     input_tokens = int(clips[f"{prefix}_input_tokens"].sum())
     output_tokens = int(clips["s2_output_tokens"].sum()) if prefix == "s2" else 0
-    price = _price(model, prices)
+    price = price_of(model, prices)
     return {
         "condition": clips["condition"].iloc[0], "subject": clips["subject"].iloc[0],
         "model": model, "finished": finished, "clips": len(clips),

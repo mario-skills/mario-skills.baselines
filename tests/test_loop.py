@@ -6,17 +6,17 @@ import pytest
 
 from analysis import prompts, usage
 from analysis.env import ToyClips
-from analysis.loop import ADDED_COLUMNS, Settings, play
-from analysis.system1 import StubSystem1
+from analysis.loop import ADDED_COLUMNS, HINT_COLUMNS, Settings, play
+from analysis.system1 import Decision, StubSystem1
 from analysis.system2 import StubSystem2
-from analysis.trigger import ConfidenceTrigger, confidence, entropy
+from analysis.trigger import confidence, entropy, make_triggers
 
 
 def run(tmp_path, name, with_system2):
     settings = Settings(name, 2, 1, 2, 1)
     paths = [tmp_path / f"{name}_{kind}.csv" for kind in ("decisions", "hints", "clips")]
     play(ToyClips(n_clips=2), StubSystem1(seed=0), StubSystem2() if with_system2 else None,
-         ConfidenceTrigger(0.6, 5) if with_system2 else None, settings, *paths)
+         make_triggers(0.6, 5) if with_system2 else None, settings, *paths)
     return [pd.read_csv(path) for path in paths]
 
 
@@ -51,10 +51,88 @@ def test_hints_reach_system1(tmp_path):
 
 
 def test_trigger_refractory():
-    trigger = ConfidenceTrigger(threshold=0.5, refractory=3)
-    fired = [trigger.fire(0.2, step) for step in range(8)]
-    assert fired == [True, False, False, False, True, False, False, False]
-    assert not trigger.fire(0.9, 20)
+    triggers = make_triggers(threshold=0.5, refractory=3)
+    fired = [triggers.fire(0.2, step) for step in range(8)]
+    assert fired == ["confidence", "", "", "", "confidence", "", "", ""]
+    assert not triggers.fire(0.9, 20)
+
+
+class Motionless:
+    """Sure of itself, and never moves."""
+
+    name = "motionless"
+
+    def decide(self, frames_png, hint=None):
+        return Decision(np.eye(len(prompts.ACTIONS))[0], 0.0, 0)
+
+
+class ListeningSystem2(StubSystem2):
+    def __init__(self):
+        self.stuck = []
+
+    def advise(self, frames_png, probabilities, stuck=False):
+        self.stuck.append(stuck)
+        return super().advise(frames_png, probabilities, stuck)
+
+
+def play_motionless(tmp_path, stuck):
+    paths = [tmp_path / f"s1s2_{kind}.csv" for kind in ("decisions", "hints", "clips")]
+    system2 = ListeningSystem2()
+    play(ToyClips(n_clips=2), Motionless(), system2, make_triggers(0.6, 5, stuck),
+         Settings("s1s2", 2, 1, 2, 1), *paths)
+    return [pd.read_csv(path) for path in paths], system2
+
+
+def test_a_stuck_player_calls_system2(tmp_path):
+    (decisions, hints, clips), system2 = play_motionless(
+        tmp_path, {"window": 10, "min_pixels": 8})
+    # 40 decisions per clip; 11 positions are needed to judge, then one call in 6.
+    # The first steps of the second clip are silent: positions are forgotten between clips.
+    for _, clip in hints.groupby("clip_code"):
+        assert list(clip["step"]) == [11, 17, 23, 29, 35]
+    assert set(hints["trigger"]) == {"stuck"} and all(system2.stuck)
+    assert list(hints.columns) == HINT_COLUMNS
+    assert (decisions["trigger"].notna() == decisions["triggered"]).all()
+
+
+def test_the_stuck_trigger_can_be_turned_off(tmp_path):
+    (_, hints, _), _ = play_motionless(tmp_path, None)
+    assert hints.empty
+
+
+def test_a_player_that_advances_is_not_stuck():
+    triggers = make_triggers(None, 3, {"window": 4, "min_pixels": 8})
+    fired = []
+    for step in range(20):
+        fired.append(triggers.fire(0.0, step))
+        triggers.observe(2 * step)  # exactly 8 pixels in 4 decisions
+    assert not any(fired)
+
+
+def test_both_triggers_share_one_refractory_period():
+    triggers = make_triggers(0.5, 3, {"window": 2, "min_pixels": 8})
+    fired = []
+    for step in range(9):
+        fired.append(triggers.fire(0.9 if step == 4 else 0.2, step))
+        triggers.observe(0)
+    assert fired == ["confidence", "", "", "", "stuck", "", "", "", "both"]
+
+
+def test_older_logs_are_resumed_with_the_trigger_column(tmp_path):
+    whole = run(tmp_path, "s1s2", with_system2=True)
+    paths = [tmp_path / f"s1s2_{kind}.csv" for kind in ("decisions", "hints")]
+    for path in paths:  # as written before the column existed, with the first clip only
+        log = pd.read_csv(path, dtype=str, keep_default_na=False).drop(columns="trigger")
+        log[log["clip_code"] == "toy000"].to_csv(path, index=False)
+    progress = tmp_path / "s1s2_clips_progress.csv"
+    pd.read_csv(progress, dtype=str).iloc[:1].to_csv(progress, index=False)
+    (tmp_path / "s1s2_clips.csv").unlink()
+    resumed = run(tmp_path, "s1s2", with_system2=True)
+    for table, before in zip(resumed[:2], whole[:2]):
+        assert list(table.columns) == list(before.columns)
+        assert set(table["clip_code"]) == {"toy000", "toy001"}
+        assert table.loc[table["clip_code"] == "toy000", "trigger"].isna().all()
+    assert set(resumed[1].loc[resumed[1]["clip_code"] == "toy001", "trigger"]) == {"confidence"}
 
 
 def test_confidence_and_entropy():
@@ -94,12 +172,12 @@ def play_stopped_once(tmp_path, env):
     """Play s1s2 on `env`, which stops once, then run the same call again."""
     settings = Settings("s1s2", 2, 1, 2, 1)
     paths = [tmp_path / f"s1s2_{kind}.csv" for kind in ("decisions", "hints", "clips")]
-    system1, system2, trigger = StubSystem1(seed=0), StubSystem2(), ConfidenceTrigger(0.6, 5)
+    system1, system2, triggers = StubSystem1(seed=0), StubSystem2(), make_triggers(0.6, 5)
     try:
-        play(env, system1, system2, trigger, settings, *paths)
+        play(env, system1, system2, triggers, settings, *paths)
     except Interrupted:
         assert not paths[2].is_file()  # the clip table marks a finished run
-        play(env, system1, system2, trigger, settings, *paths)
+        play(env, system1, system2, triggers, settings, *paths)
     return [pd.read_csv(path) for path in paths]
 
 
