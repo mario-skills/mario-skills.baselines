@@ -118,28 +118,35 @@ def test_both_triggers_share_one_refractory_period():
     assert fired == ["confidence", "", "", "", "stuck", "", "", "", "both"]
 
 
-def test_the_start_trigger_calls_first_and_shares_the_refractory_period():
+def test_the_call_at_the_start_shares_the_refractory_period():
     triggers = make_triggers(0.5, 3, start=True)
-    assert [triggers.fire(0.2, step) for step in range(7)] == [
-        "", "start", "", "", "", "confidence", ""]
-    triggers.reset()
-    assert triggers.fire(0.9, 1) == "start"  # whatever the confidence, in every clip
-    assert make_triggers(0.5, 3).fire(0.9, 1) == ""  # off by default
+    assert triggers.opens()
+    assert [triggers.fire(0.2, step) for step in range(6)] == ["", "", "", "", "confidence", ""]
+    assert not make_triggers(0.5, 3).opens()  # off by default
 
 
-def test_the_call_at_the_start_shows_two_frames(tmp_path):
-    class Watching(StubSystem2):
-        shown = []
+def test_system2_speaks_before_system1_decides(tmp_path):
+    order = []
 
+    class Player(StubSystem1):
+        def decide(self, frames_png, hint=None):
+            order.append(("system1", hint))
+            return super().decide(frames_png, hint)
+
+    class Coach(StubSystem2):
         def advise(self, frames_png, probabilities, stuck=False, start=False):
-            if start:
-                self.shown.append(len(frames_png))
+            order.append(("system2", start, probabilities is None))
             return super().advise(frames_png, probabilities, stuck, start)
 
-    play(ToyClips(2), StubSystem1(seed=0), Watching(), make_triggers(0.6, 5, start=True),
-         Settings("s1s2", 2, 1, 2, 1),
-         *[tmp_path / f"{kind}.csv" for kind in ("decisions", "hints", "clips")])
-    assert Watching.shown == [2, 2]
+    paths = [tmp_path / f"{kind}.csv" for kind in ("decisions", "hints", "clips")]
+    play(ToyClips(1), Player(seed=0), Coach(), make_triggers(None, 5, start=True),
+         Settings("s1s2", 2, 1, 2, 1), *paths)
+    decisions, hints, clips = map(pd.read_csv, paths)
+    assert order[0] == ("system2", True, True) and len(hints) == 1
+    assert all(who == "system1" and hint for who, hint in order[1:])  # always with a hint
+    assert clips["s1_calls"].item() == len(decisions) == len(order) - 1  # decides only once
+    assert (decisions["hint_id"] == 1).all()
+    assert decisions["trigger"].fillna("").tolist() == ["start"] + [""] * (len(decisions) - 1)
 
 
 class ListeningMemory:

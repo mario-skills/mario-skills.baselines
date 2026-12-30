@@ -71,15 +71,21 @@ SYSTEM2_STUCK = "The player has not advanced for about 2 seconds."
 # DRAFT: the author has not approved this wording yet. No paid run before that.
 # A clip starts from a moment of a human's play, usually with Mario moving: say nothing of
 # his movement here, the two frames show it.
-SYSTEM2_START = "The stretch has just started."
+SYSTEM2_START = (
+    "The stretch is about to start. The player waits for your advice before the first "
+    "action, so there are no probabilities yet."
+)
 
 
 def system2_user_text(probabilities, stuck=False, start=False):
-    """The text shown to System 2 under the frames: the probabilities of System 1."""
+    """The text shown to System 2 under the frames: the probabilities of System 1.
+
+    At the start System 1 has not decided anything yet: there are none.
+    """
+    if start:
+        return SYSTEM2_START
     lines = [f"- {name}: {p:.2f}" for name, p in zip(ACTIONS, probabilities)]
     text = "The player's current probability for each action:\n" + "\n".join(lines)
-    if start:
-        return f"{text}\n\n{SYSTEM2_START}"
     return f"{text}\n\n{SYSTEM2_STUCK}" if stuck else text
 
 

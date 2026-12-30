@@ -48,28 +48,28 @@ def play_clip(env, clip, system1, system2, triggers, settings, keep_frames=False
     if triggers is not None:
         triggers.reset()
     hint, hint_id, rows, hints, done, step = None, 0, [], [], False, 0
+
+    def ask_system2(fired, probabilities):
+        advice = system2.advise(
+            frames.encode(list(recent)[-settings.system2_n_frames:], settings.system2_downscale),
+            probabilities, stuck=fired in ("stuck", "both"), start=fired == "start")
+        hints.append(_hint_row(clip, settings.condition, step, fired, len(hints) + 1, advice))
+        return advice.text or hint, len(hints)  # an empty answer keeps the previous hint
+
+    opened = system2 is not None and triggers.opens()
+    if opened:  # System 2 speaks first: System 1 decides once, with its hint
+        hint, hint_id = ask_system2("start", None)
     while not done:
         history = list(recent)
         decision = system1.decide(
             frames.encode(history[-settings.system1_n_frames:], settings.system1_downscale),
             hint)
         row = _decision_row(clip, settings.condition, step, decision, called_with_hint=hint_id)
+        if opened and step == 0:
+            row.update(triggered=True, trigger="start")
         fired = triggers.fire(row["confidence"], step) if system2 is not None else ""
         if fired:
-            advice = system2.advise(
-                frames.encode(history[-settings.system2_n_frames:], settings.system2_downscale),
-                decision.probabilities, stuck=fired in ("stuck", "both"),
-                start=fired == "start")
-            hint_id += 1
-            hint = advice.text or hint  # an empty answer keeps the previous hint
-            hints.append({
-                "condition": settings.condition, "clip_code": clip.clip_code, "step": step,
-                "trigger": fired, "hint_id": hint_id, "hint": advice.text,
-                "stop_reason": advice.stop_reason, "latency_s": advice.latency_s,
-                "input_tokens": advice.input_tokens,
-                "output_tokens": advice.output_tokens,
-                "tool_calls": json.dumps(advice.tool_calls) if advice.tool_calls else "",
-            })
+            hint, hint_id = ask_system2(fired, decision.probabilities)
             # System 1 decides again with the new hint, on the same frames.
             decision = system1.decide(
                 frames.encode(history[-settings.system1_n_frames:], settings.system1_downscale),
@@ -92,6 +92,16 @@ def play_clip(env, clip, system1, system2, triggers, settings, keep_frames=False
     for row in rows:
         row.update(outcome=info["outcome"], decisions_to_end=len(rows) - 1 - row["step"])
     return Played(rows, hints, info["frames"], info["death_kind"], seen)
+
+
+def _hint_row(clip, condition, step, fired, hint_id, advice):
+    return {
+        "condition": condition, "clip_code": clip.clip_code, "step": step,
+        "trigger": fired, "hint_id": hint_id, "hint": advice.text,
+        "stop_reason": advice.stop_reason, "latency_s": advice.latency_s,
+        "input_tokens": advice.input_tokens, "output_tokens": advice.output_tokens,
+        "tool_calls": json.dumps(advice.tool_calls) if advice.tool_calls else "",
+    }
 
 
 def _decision_row(clip, condition, step, decision, called_with_hint):
@@ -123,7 +133,9 @@ def summarise_clip(clip, played, settings, system1_name, system2_name, used, ret
         "decisions": len(rows), "frames": frames,
         "x_traveled": rows[-1]["x_pos"] - rows[0]["x_pos"],
         "mean_confidence": float(np.mean([row["confidence"] for row in rows])),
-        "system1": system1_name, "s1_calls": len(rows) + len(hints),
+        "system1": system1_name,
+        # A hint makes System 1 decide again, except the one it starts with.
+        "s1_calls": len(rows) + sum(hint["trigger"] != "start" for hint in hints),
         "s1_input_tokens": sum(r["s1_input_tokens"] for r in rows),
         "s1_latency_s": sum(r["s1_latency_s"] for r in rows),
         "system2": system2_name, "s2_calls": len(hints),

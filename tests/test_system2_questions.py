@@ -65,5 +65,5 @@ def test_words_of_system2():
     p = np.full(9, 1 / 9)
     assert prompts.SYSTEM2_STUCK not in prompts.system2_user_text(p)
     assert prompts.system2_user_text(p, stuck=True).endswith(prompts.SYSTEM2_STUCK)
-    assert prompts.system2_user_text(p, start=True).endswith(prompts.SYSTEM2_START)
+    assert prompts.system2_user_text(None, start=True) == prompts.SYSTEM2_START
     assert prompts.SYSTEM2_START not in prompts.system2_user_text(p, stuck=True)

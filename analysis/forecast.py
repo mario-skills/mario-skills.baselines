@@ -19,8 +19,11 @@ def simulate(decisions, triggers):
     calls = []
     for clip_code, clip in decisions.groupby("clip_code", sort=False):
         triggers.reset()
+        opened = triggers.opens()
         for row in clip.sort_values("step").itertuples():
             fired = triggers.fire(row.confidence, row.step)
+            if opened and row.step == 0:
+                fired = "start"
             if fired:
                 calls.append({"clip_code": clip_code, "step": row.step, "trigger": fired,
                               "outcome": row.outcome})
@@ -61,6 +64,7 @@ def _row(name, outcome, decisions, calls):
     n_decisions = len(decisions)
     return {"triggers": name, "outcome": outcome, "clips": decisions["clip_code"].nunique(),
             "decisions": n_decisions, "calls": len(calls),
+            "start_calls": int((calls["trigger"] == "start").sum()),
             "clips_with_call": calls["clip_code"].nunique(),
             "calls_per_decision": len(calls) / n_decisions}
 
@@ -70,7 +74,8 @@ def forecast_table(decisions, simulated, system1, system2, tokens, prices):
 
     `tokens` holds the tokens of one call: `s2_input`, `s2_output`, `s1_input`. The dollars
     are those that the hints add: each call to System 2, and the second decision of
-    System 1. The first decisions, paid with or without hints, are not in it.
+    System 1, which a call at the start does not need. The first decisions, paid with or
+    without hints, are not in it.
     """
     rows = []
     for name, calls in simulated.items():
@@ -84,7 +89,7 @@ def forecast_table(decisions, simulated, system1, system2, tokens, prices):
     table["s1_input_tokens_per_call"] = tokens["s1_input"]
     table["s2_dollars"] = table["calls"] * dollars(tokens["s2_input"], tokens["s2_output"],
                                                    price_of(system2, prices))
-    table["s1_dollars"] = table["calls"] * dollars(tokens["s1_input"], 0,
-                                                   price_of(system1, prices))
+    table["s1_dollars"] = (table["calls"] - table["start_calls"]) * dollars(
+        tokens["s1_input"], 0, price_of(system1, prices))
     table["dollars"] = table["s2_dollars"] + table["s1_dollars"]
     return table
