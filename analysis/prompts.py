@@ -69,7 +69,12 @@ SYSTEM2_STUCK = "The player has not advanced for about 2 seconds."
 
 # Added when the call comes from the start of the clip (handbook decision 0028).
 # DRAFT: the author has not approved this wording yet. No paid run before that.
-SYSTEM2_START = "The stretch starts now: the player has not moved yet."
+# A clip starts from a moment of a human's play, and only one frame exists by then: the
+# movement cannot be seen, so the text says that there usually is one.
+SYSTEM2_START = (
+    "The stretch starts now, so you see a single frame. The player takes over a game in "
+    "progress: Mario is usually already moving to the right, and may be in the air."
+)
 
 
 def system2_user_text(probabilities, stuck=False, start=False):
