@@ -113,7 +113,7 @@ output_datasets:
     remotes: []
   pilot-05:
     path: output_data/pilot-05
-    remotes: []
+    remotes: [elm]
 
 # `invoke run-replays`: mario.scenes' generate_replays.py runs in an environment of
 # its own, built by uv with this Python and these packages. videogames_utils is
