@@ -273,5 +273,5 @@ See `source_data/CONTENT.md` for the inputs and who can get them, and
 The loop, the tables and the smoke test run with stub models. System 1 has answered
 calls through Vertex AI (handbook run entry of 2026-12-23) and has played the clips of
 one session of sub-01 in `pilot-02`, recorded one file per clip (run entries of
-2026-12-29), then those of `pilot-03` and `pilot-04`. System 2 has written its first hints in
-`pilot-03`. The runs are logged in the handbook, not here.
+2026-12-29), then those of `pilot-03`, `pilot-04` and `pilot-05`. System 2 has written its first hints in
+`pilot-03`, and at the start of every clip in `pilot-05`. The runs are logged in the handbook, not here.

@@ -71,7 +71,7 @@ these tables from a clone it never runs.
   distance of the replay (`replay_x_traveled`, from the scroll registers) minus
   `x_traveled`: the two are not the same measure. Written by `run-replay-check`.
 
-- `scene_limits.csv` — for an experiment whose limit is set by scene (`pilot-03`, `pilot-04`): one row
+- `scene_limits.csv` — for an experiment whose limit is set by scene (`pilot-03`, `pilot-04`, `pilot-05`): one row
   per scene, with the number of attempts the participant completed, their median, quantile
   and slowest durations in game frames (60 per second), the `quantile` and `multiplier`
   used, and `limit_frames`, the longest attempt allowed. Written by `run-scene-limits`.
@@ -85,7 +85,7 @@ these tables from a clone it never runs.
 
 ## `<experiment>/`: the dataset of an experiment
 
-Each experiment (`pilot-02/`, `pilot-03/`, `pilot-04/`) is a datalad dataset, registered here as a subdataset. This repository
+Each experiment (`pilot-02/`, `pilot-03/`, `pilot-04/`, `pilot-05/`) is a datalad dataset, registered here as a subdataset. This repository
 records its commit and carries none of its files; they are pushed to the remotes named
 under `output_datasets:` in `invoke.yaml`, and restored in a fresh clone with
 `invoke get-output-dataset --name pilot-03` (the address of the remote is read from the
