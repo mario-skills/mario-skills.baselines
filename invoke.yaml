@@ -53,7 +53,7 @@ experiment: pilot-03
 #          subject completed: `invoke run-scene-limits`).
 #   blind_tries: how many times the players that see nothing play each clip (none if absent).
 #   end_on_death: end an attempt at the first sign of a death, which is then never a success
-#          (handbook decision 0028, proposed; false if absent, MariHA's rule).
+#          (handbook decision 0028; false if absent, MariHA's rule).
 #   wait_first: let the game run for one decision (4 game frames) with no button pressed before
 #          anyone plays, so that the first decision sees two frames (0028; false if absent).
 #   system2_at_start: call System 2 before the first decision of each clip too (0028; false if

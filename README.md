@@ -170,7 +170,7 @@ Each experiment names its rules under `experiments:` in `invoke.yaml` (handbook 
   (`source_data/mariha/mariha/eval/spawns.py`; handbook decision 0025). A scene with fewer clips
   plays each of them once. The clips depend on the sessions that are on the machine: play
   every condition of the experiment where the same ones are. Its dataset has no remote yet.
-- `pilot-05` (nothing played yet: it waits for handbook decision 0028) plays the clips of
+- `pilot-05` (handbook decision 0028) plays the clips of
   `pilot-04` with three changes. An attempt ends at the first sign of a death
   (`end_on_death`, an option of MariHA), so that a fall past the exit no longer counts as
   completed. The game runs for 4 frames with no button pressed before anyone plays

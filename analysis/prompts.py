@@ -68,7 +68,7 @@ SYSTEM2_SYSTEM = "\n\n".join(
 SYSTEM2_STUCK = "The player has not advanced for about 2 seconds."
 
 # Added when the call comes from the start of the clip (handbook decision 0028).
-# DRAFT: the author has not approved this wording yet. No paid run before that.
+# Approved by the author on 2026-12-30.
 # A clip starts from a moment of a human's play, usually with Mario moving: say nothing of
 # his movement here, the two frames show it.
 SYSTEM2_START = (
