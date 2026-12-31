@@ -149,6 +149,50 @@ def test_system2_speaks_before_system1_decides(tmp_path):
     assert decisions["trigger"].fillna("").tolist() == ["start"] + [""] * (len(decisions) - 1)
 
 
+class Still(ToyClips):
+    """Keeps every action, and can end during the wait."""
+
+    def __init__(self, ends_at_once=False):
+        super().__init__(1)
+        self.actions, self._ends_at_once = [], ends_at_once
+
+    def step(self, action):
+        self.actions.append(action)
+        frame, reward, done, info = super().step(action)
+        if self._ends_at_once:
+            done, info = True, {**info, "outcome": "died", "frames": 1, "death_kind": "pit"}
+        return frame, reward, done, info
+
+
+def play_after_a_wait(tmp_path, env):
+    shown = []
+
+    class Watching(StubSystem1):
+        def decide(self, frames_png, hint=None):
+            shown.append(len(frames_png))
+            return super().decide(frames_png, hint)
+
+    paths = [tmp_path / f"{kind}.csv" for kind in ("decisions", "hints", "clips")]
+    play(env, Watching(seed=0), None, None, Settings("s1", 2, 1, 2, 1, wait_first=True), *paths)
+    return shown, pd.read_csv(paths[0]), pd.read_csv(paths[2])
+
+
+def test_the_game_runs_for_one_decision_before_anyone_plays(tmp_path):
+    env = Still()
+    shown, decisions, clips = play_after_a_wait(tmp_path, env)
+    assert set(shown) == {2}  # from the first decision on
+    assert env.actions == [0, *decisions["action"]]  # no button, then the player
+    assert decisions["step"].iloc[0] == 0 and clips["decisions"].item() == len(decisions)
+
+
+def test_a_clip_that_ends_during_the_wait_is_still_logged(tmp_path):
+    env = Still(ends_at_once=True)
+    _, decisions, clips = play_after_a_wait(tmp_path, env)
+    assert env.actions == [0]  # the game is not touched after its end
+    assert len(decisions) == 1 and clips["outcome"].item() == "died"
+    assert clips["death_kind"].item() == "pit"
+
+
 class ListeningMemory:
     def __init__(self):
         self.events, self.played = [], []

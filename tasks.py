@@ -177,6 +177,11 @@ def starts_with_a_call(c, smoke=False, experiment=None):
     return smoke or rules_of(c, experiment).get("system2_at_start", False)
 
 
+def waits_first(c, smoke=False, experiment=None):
+    """Whether the game runs for one decision before anyone plays; always in a smoke run."""
+    return smoke or rules_of(c, experiment).get("wait_first", False)
+
+
 def limits_of(c, subject=None, experiment=None):
     """Frames by scene, or None when the limit is the human's time on each clip."""
     import pandas as pd
@@ -263,6 +268,7 @@ def play_condition(c, condition, smoke, max_clips, subject=None, triggers=None,
         condition=condition,
         system1_n_frames=s1["n_frames"], system1_downscale=s1["downscale"],
         system2_n_frames=s2["n_frames"], system2_downscale=s2["downscale"],
+        wait_first=waits_first(c, smoke, experiment),
     )
     print(f"🎮 Playing {condition} with {system1.name}"
           + (f" and {system2.name}" if system2 is not None else ""))
@@ -501,7 +507,8 @@ def run_blind(c, smoke=False, subject=None, experiment=None):
         scenes_root(c), subject_of(c, subject), settings["habits_sessions"])
     habits = habits_table(sequences)
     env_class, options = env_of(c, smoke, None, subject, experiment=experiment)
-    clips = play_blind(env_class, options, habits, tries, settings["jobs"], folders)
+    clips = play_blind(env_class, options, habits, tries, settings["jobs"], folders,
+                       waits_first(c, smoke, experiment))
     root.mkdir(parents=True, exist_ok=True)
     habits.to_csv(habits_path, index=False)
     clips.to_csv(clips_path, index=False)
@@ -615,7 +622,8 @@ def run_frame_probe(c, smoke=False, subject=None, experiment=None):
     decisions = s1_decisions(c, smoke, subject, experiment)
     replay = replay_of(c, decisions, smoke, subject, experiment)
     settings = c.config.get("frame_probe")
-    frames = frames_at(pick(decisions, settings["every"], settings["max_frames"]), replay)
+    frames = frames_at(pick(decisions, settings["every"], settings["max_frames"]), replay,
+                       waits_first(c, experiment=experiment) and not smoke)
     system1, _ = make_systems(c, smoke, with_system2=False)
     probe(system1, frames, settings["downscales"], output)
     print(f"✅ {output}")
@@ -640,7 +648,8 @@ def run_hint_probe(c, smoke=False, subject=None, experiment=None):
     decisions = s1_decisions(c, smoke, subject, experiment)
     settings, s1 = c.config.get("hint_probe"), c.config.get("system1")
     histories = histories_at(pick(decisions, settings["every"], settings["max_frames"]),
-                             replay_of(c, decisions, smoke, subject, experiment), s1["n_frames"])
+                             replay_of(c, decisions, smoke, subject, experiment), s1["n_frames"],
+                             waits_first(c, experiment=experiment) and not smoke)
     system1, _ = make_systems(c, smoke, with_system2=False)
     summary = write_tables(probe(system1, histories, s1["downscale"]), *outputs)
     print(summary.round(3).to_string(index=False))
@@ -677,7 +686,8 @@ def run_s2_forecast(c, smoke=False, subject=None, experiment=None):
     tokens = {
         "s2_input": input_tokens_per_call(
             system2, list(simulated.values())[-1], decisions,
-            lambda places: histories_at(places, replay, s2["n_frames"]),
+            lambda places: histories_at(places, replay, s2["n_frames"],
+                                        waits_first(c, experiment=experiment) and not smoke),
             s2["downscale"], settings["max_requests"]),
         "s2_output": settings["s2_output_tokens"],
         "s1_input": decisions["s1_input_tokens"].mean(),

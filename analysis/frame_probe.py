@@ -48,6 +48,8 @@ def recorded_frames(condition_dir, decisions, stimuli):
             played += 1
             if played % FRAME_SKIP == 0:
                 yield frame
+        if played % FRAME_SKIP:  # the attempt ended in the middle of a decision
+            yield frame
 
     return replay
 
@@ -64,8 +66,14 @@ def toy_frames(env, decisions):
     return replay
 
 
-def frames_at(picked, replay):
-    """The frame seen at each (clip, step), named `<clip>_<step>`."""
+def frames_at(picked, replay, waited=False):
+    """The frame seen at each (clip, step), named `<clip>_<step>`.
+
+    `waited`: the game ran for one decision before step 0 (`wait_first`).
+    """
+    if waited:
+        return [(f"{code}_{step:05d}", frame) for (code, step), (_, frame) in zip(
+            picked, frames_at([(code, step + 1) for code, step in picked], replay))]
     found = {}
     for clip_code in dict.fromkeys(code for code, _ in picked):
         steps = {step for code, step in picked if code == clip_code}
@@ -77,11 +85,14 @@ def frames_at(picked, replay):
     return [(f"{code}_{step:05d}", found[code, step]) for code, step in picked]
 
 
-def histories_at(picked, replay, n_frames):
+def histories_at(picked, replay, n_frames, waited=False):
     """The last `n_frames` frames seen at each (clip, step), oldest first: what the game sends.
 
-    Fewer at the start of a clip, where there are no earlier frames.
+    Fewer at the start of a clip, where there are no earlier frames. `waited`: as above.
     """
+    if waited:
+        return [(f"{code}_{step:05d}", history) for (code, step), (_, history) in zip(
+            picked, histories_at([(code, step + 1) for code, step in picked], replay, n_frames))]
     wanted = {(code, step): [(code, s) for s in range(max(0, step - n_frames + 1), step + 1)]
               for code, step in picked}
     every = list(dict.fromkeys(place for places in wanted.values() for place in places))

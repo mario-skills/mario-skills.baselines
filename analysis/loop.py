@@ -27,6 +27,7 @@ class Settings:
     system1_downscale: int         # integer factor applied before sending
     system2_n_frames: int
     system2_downscale: int
+    wait_first: bool = False       # let the game run for one decision, no button pressed, first
 
 
 @dataclass
@@ -44,6 +45,10 @@ def play_clip(env, clip, system1, system2, triggers, settings, keep_frames=False
     """Play one clip. `seen` is kept only when asked for: it is large."""
     frame = env.reset(clip)
     recent = deque([frame], maxlen=max(settings.system1_n_frames, settings.system2_n_frames))
+    waited = env.step(prompts.ACTIONS.index("NOOP")) if settings.wait_first else None
+    if waited is not None:  # so that the first decision sees two frames, which show what moves
+        frame = waited[0]
+        recent.append(frame)
     seen = [frame] if keep_frames else []
     if triggers is not None:
         triggers.reset()
@@ -80,7 +85,8 @@ def play_clip(env, clip, system1, system2, triggers, settings, keep_frames=False
                        confidence_before_hint=first["confidence"],
                        s1_latency_s=row["s1_latency_s"] + first["s1_latency_s"],
                        s1_input_tokens=row["s1_input_tokens"] + first["s1_input_tokens"])
-        frame, reward, done, info = env.step(row["action"])
+        over = waited is not None and waited[2]  # died in the wait: this decision changes nothing
+        frame, reward, done, info = waited if over else env.step(row["action"])
         recent.append(frame)
         if keep_frames:
             seen.append(frame)

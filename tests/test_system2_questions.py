@@ -42,6 +42,9 @@ def test_histories_are_the_frames_the_game_sends():
     found = dict(histories_at([("a", 0), ("a", 5)], replay, 2))
     assert [frame[0, 0, 0] for frame in found["a_00000"]] == [0]
     assert [frame[0, 0, 0] for frame in found["a_00005"]] == [4, 5]
+    after_a_wait = dict(histories_at([("a", 0), ("a", 5)], replay, 2, waited=True))
+    assert [frame[0, 0, 0] for frame in after_a_wait["a_00000"]] == [0, 1]
+    assert [frame[0, 0, 0] for frame in after_a_wait["a_00005"]] == [5, 6]
 
 
 class Obedient:

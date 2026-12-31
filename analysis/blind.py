@@ -95,14 +95,14 @@ class HumanHabits:
         return Decision(np.eye(len(ACTIONS))[self._last], 0.0, 0)
 
 
-def play_once(env_class, env_options, player, habits, seed):
+def play_once(env_class, env_options, player, habits, seed, wait_first=False):
     """One try of one player on every clip: its clip table. Runs in a process of its own."""
     system = HumanHabits(habits, seed) if player == "human_habits" else StubSystem1(seed)
     with tempfile.TemporaryDirectory(prefix="blind-") as folder:
         paths = [Path(folder) / f"{kind}.csv" for kind in ("decisions", "hints", "clips")]
         with contextlib.redirect_stdout(io.StringIO()):  # one line per clip otherwise
             play(env_class(**env_options), system, None, None,
-                 Settings("blind", 1, 1, 1, 1), *paths)
+                 Settings("blind", 1, 1, 1, 1, wait_first), *paths)
         clips = pd.read_csv(paths[2], dtype={"clip_code": str})
     clips = clips[["subject", "run_id", "clip_code", "scene_id", "human_outcome", "outcome",
                    "death_kind", "decisions", "frames", "x_traveled", "human_frames",
@@ -112,7 +112,8 @@ def play_once(env_class, env_options, player, habits, seed):
     return clips
 
 
-def play_blind(env_class, env_options, habits, tries, jobs, record_dirs=None):
+def play_blind(env_class, env_options, habits, tries, jobs, record_dirs=None,
+               wait_first=False):
     """Every player, `tries` times: one row per player, try and clip.
 
     `record_dirs` gives the folder of recordings of each (player, try); None records nothing.
@@ -122,6 +123,7 @@ def play_blind(env_class, env_options, habits, tries, jobs, record_dirs=None):
             **env_options, "record_dir": record_dirs[key]}
 
     with ProcessPoolExecutor(max_workers=jobs) as pool:
-        futures = [pool.submit(play_once, env_class, options(key), key[0], habits, key[1])
+        futures = [pool.submit(play_once, env_class, options(key), key[0], habits, key[1],
+                               wait_first)
                    for key in conditions(tries)]
         return pd.concat([future.result() for future in futures], ignore_index=True)

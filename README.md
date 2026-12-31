@@ -171,9 +171,11 @@ Each experiment names its rules under `experiments:` in `invoke.yaml` (handbook 
   plays each of them once. The clips depend on the sessions that are on the machine: play
   every condition of the experiment where the same ones are. Its dataset has no remote yet.
 - `pilot-05` (nothing played yet: it waits for handbook decision 0028) plays the clips of
-  `pilot-04` with two changes. An attempt ends at the first sign of a death
+  `pilot-04` with three changes. An attempt ends at the first sign of a death
   (`end_on_death`, an option of MariHA), so that a fall past the exit no longer counts as
-  completed, and System 2 is also called at the start of each clip (`system2_at_start`).
+  completed. The game runs for 4 frames with no button pressed before anyone plays
+  (`wait_first`), so that the first decision sees two frames. And System 2 is also called
+  before that first decision (`system2_at_start`).
   Its clear rates cannot be compared with those of the earlier experiments.
 
 The limits are computed and applied by MariHA (`source_data/mariha/mariha/eval/limits.py`), on its branch
